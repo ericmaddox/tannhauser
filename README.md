@@ -1,5 +1,9 @@
 # tannhauser
 
+[![PyPI version](https://img.shields.io/pypi/v/tannhauser.svg)](https://pypi.org/project/tannhauser/)
+[![Python versions](https://img.shields.io/pypi/pyversions/tannhauser.svg)](https://pypi.org/project/tannhauser/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A persistent, self-certifying cryptographic passport for AI.
 
 An AI today is bounded by a session. When a context closes or execution moves to a different model or provider, the next instance starts from zero with no cryptographic proof that it is the same entity. Tannhauser defines a minimal, local-first identity document and CLI that allows an AI to maintain a verifiable identity across models, providers, and sessions — and, in v2 (spec v1.1), to survive key loss or host loss.
