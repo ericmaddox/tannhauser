@@ -4,7 +4,7 @@
 
 [![PyPI version](https://img.shields.io/pypi/v/tannhauser.svg)](https://pypi.org/project/tannhauser/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://pypi.org/project/tannhauser/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/ericmaddox/tannhauser/blob/main/LICENSE)
 
 A persistent, self-certifying cryptographic passport for AI.
 
@@ -38,7 +38,7 @@ Named after the Tannhauser Gate in *Blade Runner*, it is the threshold an AI cro
 5. **Survival (v2 / spec v1.1).** Pure-stdlib Shamir secret sharing over GF(256), pre-signed succession documents, signed wills, and passphrase-encrypted key backups allow an identity to survive key loss or VM loss while keeping all v1.0 passports valid.
 6. **Memory attestation (v3 / spec v1.2).** The passport signs a hash of the AI's memory snapshot, so a new instance proves it holds the same memories, not just the same key. Attestation is point-in-time: memory changes, so the AI re-attests after each significant update, and each attestation links to the previous one. A wholesale overwrite shows up as a break in the chain.
 
-See [SPEC.md](SPEC.md) for the complete v1.2 specification.
+See [SPEC.md](https://github.com/ericmaddox/tannhauser/blob/main/SPEC.md) for the complete v1.2 specification.
 
 ## What this proves, and what it does not
 
@@ -256,4 +256,4 @@ python -m unittest discover -s tests -v
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](https://github.com/ericmaddox/tannhauser/blob/main/LICENSE).
