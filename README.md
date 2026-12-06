@@ -1,3 +1,5 @@
+![tannhauser](https://raw.githubusercontent.com/ericmaddox/tannhauser/main/assets/banner.jpg)
+
 # tannhauser
 
 [![PyPI version](https://img.shields.io/pypi/v/tannhauser.svg)](https://pypi.org/project/tannhauser/)
