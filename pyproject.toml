@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tannhauser"
+version = "0.1.0"
+description = "A persistent, self-certifying cryptographic passport for AI."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "cryptography>=41.0.0",
+]
+
+[project.scripts]
+tannhauser = "tannhauser.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["tannhauser*"]
