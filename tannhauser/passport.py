@@ -12,10 +12,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .crypto import (
     DID_PREFIX,
+    compute_snapshot_hash,
     derive_did,
     generate_keypair,
     hash_object,
     is_valid_did,
+    is_valid_sha256,
     is_valid_utc_timestamp,
     public_key_from_b64,
     public_key_to_b64,
@@ -26,25 +28,29 @@ from .crypto import (
 
 SPEC_VERSION = "1.0"
 SPEC_VERSION_V11 = "1.1"
-SUPPORTED_SPEC_VERSIONS = (SPEC_VERSION, SPEC_VERSION_V11)
+SPEC_VERSION_V12 = "1.2"
+SUPPORTED_SPEC_VERSIONS = (SPEC_VERSION, SPEC_VERSION_V11, SPEC_VERSION_V12)
 DOMAIN_PASSPORT = "tannhauser:passport:v1"
 DOMAIN_EVENT = "tannhauser:event:v1"
 DOMAIN_STATEMENT = "tannhauser:statement:v1"
 DOMAIN_SUCCESSION = "tannhauser:succession:v1"
 DOMAIN_WILL = "tannhauser:will:v1"
-VALID_EVENT_TYPES = ("created", "migrated", "renamed", "revoked")
+DOMAIN_ATTESTATION = "tannhauser:attestation:v1"
+VALID_EVENT_TYPES = ("created", "migrated", "renamed", "revoked", "attested")
 
 
 @dataclass
 class VerificationResult:
-    """Outcome of verifying a passport or a signed statement."""
+    """Outcome of verifying a passport, statement, will, or memory attestation."""
 
     valid: bool
     id: str | None = None
     name: str | None = None
     revoked: bool = False
     event_count: int = 0
+    attestation_count: int = 0
     errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 def save_json(data: dict[str, Any], path: str | Path) -> Path:
@@ -63,6 +69,13 @@ def load_json(path: str | Path) -> dict[str, Any]:
     return data
 
 
+def _event_domain(event_type: str) -> str:
+    """Return the mandatory signature domain for a continuity log event type."""
+    if event_type == "attested":
+        return DOMAIN_ATTESTATION
+    return DOMAIN_EVENT
+
+
 def _sign_event(
     private_key: Ed25519PrivateKey,
     *,
@@ -79,7 +92,7 @@ def _sign_event(
         "prev_hash": prev_hash,
         "data": data,
     }
-    event["signature"] = sign_object(private_key, DOMAIN_EVENT, event)
+    event["signature"] = sign_object(private_key, _event_domain(event_type), event)
     return event
 
 
@@ -337,6 +350,8 @@ def verify_passport(passport: dict[str, Any]) -> VerificationResult:
 
     revoked = False
     expected_name: str | None = None
+    last_attestation_hash: str | None = None
+    attestation_count = 0
 
     for idx, event in enumerate(log):
         if not isinstance(event, dict):
@@ -398,10 +413,59 @@ def verify_passport(passport: dict[str, Any]) -> VerificationResult:
                 expected_name = to_name
         elif etype == "revoked":
             revoked = True
+        elif etype == "attested":
+            snap_hash = data.get("snapshot_hash")
+            files = data.get("files")
+            file_hashes = data.get("file_hashes")
+            prev_att = data.get("prev_attestation")
+
+            if not is_valid_sha256(snap_hash):
+                errors.append(f"Event {idx} ('attested') has invalid snapshot_hash: {snap_hash!r}.")
+            if (
+                not isinstance(files, list)
+                or not files
+                or not all(isinstance(f, str) and f for f in files)
+                or files != sorted(set(files))
+            ):
+                errors.append(
+                    f"Event {idx} ('attested') files must be a non-empty sorted list of unique names."
+                )
+            if not isinstance(file_hashes, dict) or not file_hashes:
+                errors.append(
+                    f"Event {idx} ('attested') file_hashes must be a non-empty object."
+                )
+            else:
+                bad_hashes = [
+                    k for k, v in file_hashes.items() if not isinstance(k, str) or not is_valid_sha256(v)
+                ]
+                if bad_hashes:
+                    errors.append(
+                        f"Event {idx} ('attested') has invalid file hash entries: {bad_hashes}."
+                    )
+                elif isinstance(files, list) and sorted(file_hashes.keys()) != files:
+                    errors.append(
+                        f"Event {idx} ('attested') file_hashes keys do not match files list."
+                    )
+                elif is_valid_sha256(snap_hash):
+                    expected_snap = compute_snapshot_hash(file_hashes)
+                    if snap_hash != expected_snap:
+                        errors.append(
+                            f"Event {idx} ('attested') snapshot_hash does not match file_hashes."
+                        )
+
+            if prev_att != last_attestation_hash:
+                errors.append(
+                    f"Event {idx} ('attested') prev_attestation mismatch "
+                    f"(expected {last_attestation_hash!r}, got {prev_att!r})."
+                )
+
+            last_attestation_hash = hash_object(event)
+            attestation_count += 1
 
         sig = event.get("signature")
-        if public_key is not None:
-            if not isinstance(sig, str) or not verify_object(public_key, DOMAIN_EVENT, event, sig):
+        if public_key is not None and etype in VALID_EVENT_TYPES:
+            domain = _event_domain(etype)
+            if not isinstance(sig, str) or not verify_object(public_key, domain, event, sig):
                 errors.append(f"Event {idx} has an invalid signature.")
 
     first_event = log[0]
@@ -431,6 +495,7 @@ def verify_passport(passport: dict[str, Any]) -> VerificationResult:
         name=name if isinstance(name, str) else None,
         revoked=revoked,
         event_count=len(log),
+        attestation_count=attestation_count,
         errors=errors,
     )
 
@@ -809,6 +874,11 @@ def format_passport(passport: dict[str, Any]) -> str:
             detail = f"{data.get('from_name')} -> {data.get('to_name')}"
         elif etype == "revoked":
             detail = data.get("reason") or "identity retired"
+        elif etype == "attested":
+            files = data.get("files") or []
+            snap = str(data.get("snapshot_hash", "")).removeprefix("sha256:")[:12]
+            chain = "genesis" if data.get("prev_attestation") is None else "chained"
+            detail = f"{len(files)} file(s), snapshot={snap or '?'} ({chain})"
 
         lines.append(f"  [{seq}] {ts}  {etype:<8}  {detail}  #{ev_hash}")
 

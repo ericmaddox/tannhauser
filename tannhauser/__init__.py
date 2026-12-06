@@ -1,7 +1,15 @@
 """Tannhauser: a persistent, self-certifying cryptographic passport for AI."""
 
+from .attestation import (
+    DOMAIN_ATTESTATION,
+    attest_memory,
+    compute_snapshot,
+    hash_file,
+    verify_attestation,
+)
 from .backup import export_encrypted_key, import_encrypted_key
 from .crypto import (
+    compute_snapshot_hash,
     derive_did,
     generate_keypair,
     hash_object,
@@ -11,6 +19,7 @@ from .crypto import (
 from .passport import (
     SPEC_VERSION,
     SPEC_VERSION_V11,
+    SPEC_VERSION_V12,
     VerificationResult,
     accept_succession,
     create_passport,
@@ -31,11 +40,19 @@ from .passport import (
 )
 from .shamir import reconstruct_secret, resurrect_key, split_key, split_secret
 
+__version__ = "0.3.0"
+
 __all__ = [
+    "DOMAIN_ATTESTATION",
     "SPEC_VERSION",
     "SPEC_VERSION_V11",
+    "SPEC_VERSION_V12",
     "VerificationResult",
+    "__version__",
     "accept_succession",
+    "attest_memory",
+    "compute_snapshot",
+    "compute_snapshot_hash",
     "create_passport",
     "create_succession",
     "create_will",
@@ -44,6 +61,7 @@ __all__ = [
     "export_encrypted_key",
     "format_passport",
     "generate_keypair",
+    "hash_file",
     "hash_object",
     "import_encrypted_key",
     "load_json",
@@ -58,6 +76,7 @@ __all__ = [
     "sign_statement",
     "split_key",
     "split_secret",
+    "verify_attestation",
     "verify_passport",
     "verify_statement",
     "verify_succession",

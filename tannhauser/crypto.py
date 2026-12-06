@@ -169,6 +169,20 @@ def hash_object(obj: Any) -> str:
     return f"sha256:{digest}"
 
 
+def is_valid_sha256(value: Any) -> bool:
+    """Return True iff value is a valid 'sha256:<64-lowercase-hex>' digest string."""
+    if not isinstance(value, str) or not value.startswith("sha256:"):
+        return False
+    hex_part = value.removeprefix("sha256:")
+    return len(hex_part) == 64 and all(c in "0123456789abcdef" for c in hex_part)
+
+
+def compute_snapshot_hash(file_hashes: dict[str, str]) -> str:
+    """Compute the deterministic snapshot hash over sorted (file_name, file_hash) pairs."""
+    pairs = [[name, file_hashes[name]] for name in sorted(file_hashes)]
+    return hash_object(pairs)
+
+
 def _signing_payload(domain: str, obj: dict[str, Any]) -> bytes:
     unsigned = {k: v for k, v in obj.items() if k != "signature"}
     return f"{domain}\n".encode("utf-8") + canonical_json(unsigned)

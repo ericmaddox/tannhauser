@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
+from .attestation import attest_memory, verify_attestation
 from .backup import export_encrypted_key, import_encrypted_key
 from .crypto import default_key_path, derive_did, load_private_key, save_private_key
 from .passport import (
@@ -96,8 +97,9 @@ def _cmd_sign(args: argparse.Namespace) -> int:
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
+    passport_path = args.passport_opt or args.passport or "passport.json"
     try:
-        passport = load_json(args.passport)
+        passport = load_json(passport_path)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"INVALID: could not read passport ({exc})", file=sys.stderr)
         return 1
@@ -105,6 +107,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     result = verify_passport(passport)
     subjects = ["Passport"]
     errors = list(result.errors)
+    warnings = list(result.warnings)
 
     if args.statement:
         try:
@@ -128,6 +131,18 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             will_res = verify_will(passport, will)
             errors.extend(will_res.errors)
 
+    if args.files:
+        if result.valid:
+            att_res = verify_attestation(passport, args.files)
+            if att_res.attestation_count > 0:
+                subjects.append("memory attestation")
+            errors.extend(att_res.errors)
+            warnings.extend(att_res.warnings)
+    elif result.valid and result.attestation_count == 1:
+        warnings.append(
+            "Attestation chain has no prior history (1 attestation; first snapshot in chain)."
+        )
+
     subject = " and ".join(subjects)
     if not errors:
         status = "REVOKED" if result.revoked else "VALID"
@@ -135,6 +150,8 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             f"{status}: {subject} verified for {result.name} ({result.id}) "
             f"[{result.event_count} continuity event(s)]"
         )
+        for note in warnings:
+            print(f"Note: {note}")
         return 0
 
     print(f"INVALID: {subject} failed verification:", file=sys.stderr)
@@ -161,6 +178,27 @@ def _cmd_migrate(args: argparse.Namespace) -> int:
     save_json(updated, passport_path)
     seq = updated["continuity_log"][-1]["seq"]
     print(f"Migration recorded (event #{seq}) for {updated['id']}")
+    print(f"Updated passport: {passport_path}")
+    return 0
+
+
+def _cmd_attest(args: argparse.Namespace) -> int:
+    passport_path = Path(args.passport)
+    passport = load_json(passport_path)
+    key_path = _resolve_key_path(passport, args.key)
+    private_key = load_private_key(key_path)
+
+    updated = attest_memory(passport, private_key, args.files)
+    save_json(updated, passport_path)
+
+    event = updated["continuity_log"][-1]
+    att_count = sum(1 for e in updated["continuity_log"] if e.get("type") == "attested")
+    snap = event["data"]["snapshot_hash"]
+    files = event["data"]["files"]
+
+    print(f"Memory attested (event #{event['seq']}, attestation #{att_count}) for {updated['id']}")
+    print(f"Snapshot hash:    {snap}")
+    print(f"Attested files:   {', '.join(files)}")
     print(f"Updated passport: {passport_path}")
     return 0
 
@@ -371,12 +409,36 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_verify = sub.add_parser(
         "verify",
-        help="Verify a passport, its continuity chain, and optionally a statement or will.",
+        help="Verify a passport, its continuity chain, and optionally a statement, will, or memory files.",
     )
-    p_verify.add_argument("passport", nargs="?", default="passport.json", help="Passport JSON path.")
+    p_verify.add_argument("passport", nargs="?", default=None, help="Passport JSON path.")
+    p_verify.add_argument(
+        "--passport",
+        dest="passport_opt",
+        help="Passport JSON path (alternative to positional argument).",
+    )
     p_verify.add_argument("--statement", help="Signed statement JSON path to verify.")
     p_verify.add_argument("--will", help="Signed will JSON path to verify.")
+    p_verify.add_argument(
+        "--files",
+        nargs="+",
+        help="Memory files to verify against the latest attestation on the passport.",
+    )
     p_verify.set_defaults(func=_cmd_verify)
+
+    p_attest = sub.add_parser(
+        "attest",
+        help="Sign a deterministic memory snapshot hash and append an attested event.",
+    )
+    p_attest.add_argument("--passport", default="passport.json", help="Path to passport JSON.")
+    p_attest.add_argument("--key", help="Path to private key PEM.")
+    p_attest.add_argument(
+        "--files",
+        nargs="+",
+        required=True,
+        help="Files to include in the attested memory snapshot.",
+    )
+    p_attest.set_defaults(func=_cmd_attest)
 
     p_migrate = sub.add_parser(
         "migrate",

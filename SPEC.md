@@ -1,10 +1,10 @@
-# Tannhauser Identity Specification (v1.1)
+# Tannhauser Identity Specification (v1.2)
 
-Tannhauser defines a minimal, self-certifying, local-first identity document ("passport") for an AI, along with local-first survival primitives (Shamir secret sharing, pre-signed succession, signed wills, and encrypted key backups) so an identity can survive key loss.
+Tannhauser defines a minimal, self-certifying, local-first identity document ("passport") for an AI, along with local-first survival primitives (Shamir secret sharing, pre-signed succession, signed wills, and encrypted key backups) and point-in-time memory attestation.
 
 The AI is the principal. It generates and holds its own Ed25519 private key, signs its own continuity log, and chooses what to disclose. No central authority, server, registry, blockchain, or human identity check is involved.
 
-**Backward Compatibility:** Version 1.1 is strictly additive. All valid v1.0 passports and signed statements remain valid under v1.1 verifiers.
+**Backward Compatibility:** Version 1.2 is strictly additive. All valid v1.0 and v1.1 passports, statements, wills, shares, and succession documents remain valid under v1.2 verifiers.
 
 ---
 
@@ -34,8 +34,9 @@ Every Ed25519 signature is computed over a domain-separated byte string:
 | Signed statement | `tannhauser:statement:v1` |
 | Succession document (v1.1) | `tannhauser:succession:v1` |
 | Will document (v1.1) | `tannhauser:will:v1` |
+| Memory attestation event (v1.2) | `tannhauser:attestation:v1` |
 
-The `signature` field is always omitted from the object before canonicalizing and signing.
+The `signature` field is always omitted from the object before canonicalizing and signing. Note that `attested` continuity-log events MUST use `tannhauser:attestation:v1` (not `tannhauser:event:v1`), so an attestation signature can never verify as any other event type.
 
 ---
 
@@ -97,7 +98,7 @@ A passport is a UTF-8 JSON object:
 
 ### Fields
 
-- `spec_version` (string, required): MUST be `"1.0"` or `"1.1"`. Passports containing `predecessor` SHOULD use `"1.1"`.
+- `spec_version` (string, required): MUST be `"1.0"`, `"1.1"`, or `"1.2"`. Passports containing `predecessor` SHOULD use `"1.1"` or `"1.2"`.
 - `id` (string, required): MUST equal `"did:tannhauser:" + public_key`.
 - `public_key` (string, required): Unpadded base64url-encoded 32-byte raw Ed25519 public key.
 - `name` (string, required): Current display name. MUST match the initial `created` event's `data.name`, or the most recent `renamed` event's `data.to_name`.
@@ -134,13 +135,13 @@ The `continuity_log` is an append-only hash chain of signed events. Each event c
 ### Event Fields
 
 - `seq` (integer, required): Zero-based sequence number. MUST be `0, 1, 2, ...` with no gaps.
-- `type` (string, required): One of `"created"`, `"migrated"`, `"renamed"`, `"revoked"`.
+- `type` (string, required): One of `"created"`, `"migrated"`, `"renamed"`, `"revoked"`, `"attested"`.
 - `timestamp` (string, required): UTC ISO 8601 timestamp.
 - `prev_hash` (string or `null`, required):
   - For `seq == 0`: MUST be `null`.
   - For `seq > 0`: MUST equal `"sha256:" + hex(SHA-256(canonical_json(continuity_log[seq - 1])))`, where the previous event **includes** its `signature`.
 - `data` (object, required): Event-specific payload.
-- `signature` (string, required): Base64url Ed25519 signature over `tannhauser:event:v1\n` + canonical JSON of the event without `signature`.
+- `signature` (string, required): Base64url Ed25519 signature over `<domain>\n` + canonical JSON of the event without `signature`, where `<domain>` is `tannhauser:attestation:v1` for `"attested"` events and `tannhauser:event:v1` for all other event types.
 
 ### Event Types
 
@@ -164,6 +165,13 @@ The `continuity_log` is an append-only hash chain of signed events. Each event c
 4. **`revoked`** (permanently retires this identity):
    - `data.reason` (string, optional): Reason for revocation.
    - MUST be the final event in `continuity_log`. No events may follow a `revoked` event.
+
+5. **`attested`** (v1.2, binds a point-in-time memory snapshot hash to the identity — see Section 12):
+   - `data.snapshot_hash` (string, required): `"sha256:<hex>"` deterministic digest of the sorted `(relative_file_name, file_hash)` pairs.
+   - `data.files` (array of strings, required): Sorted list of POSIX-normalized relative file names covered by the snapshot.
+   - `data.file_hashes` (object, required): Map of each attested file name to its `"sha256:<hex>"` raw-byte digest.
+   - `data.prev_attestation` (string or `null`, required): `"sha256:<hex>"` hash of the immediately preceding `attested` event in `continuity_log`, or `null` for the first attestation.
+   - MUST be signed under domain `tannhauser:attestation:v1`.
 
 ---
 
@@ -193,18 +201,19 @@ An AI proves authorship of an arbitrary statement without exposing its private k
 
 A verifier MUST reject a passport if any of the following fail:
 
-1. `spec_version` is `"1.0"` or `"1.1"`.
+1. `spec_version` is `"1.0"`, `"1.1"`, or `"1.2"`.
 2. `public_key` decodes to a valid 32-byte Ed25519 public key.
 3. `id` equals `"did:tannhauser:" + public_key`.
 4. If `predecessor` is present and non-null: it is a valid `did:tannhauser:<32-byte-pubkey>` and `predecessor != id`.
 5. `continuity_log` is a non-empty list.
 6. For each event at index `i`:
    - `event.seq == i`.
-   - `event.type` is one of `created`, `migrated`, `renamed`, `revoked`.
+   - `event.type` is one of `created`, `migrated`, `renamed`, `revoked`, `attested`.
    - `event.timestamp` is a valid UTC ISO 8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`).
    - If `i == 0`: `event.type == "created"` and `event.prev_hash is None`.
    - If `i > 0`: `event.type != "created"`, the previous event was not `"revoked"`, and `event.prev_hash` equals the SHA-256 hash of the canonical JSON of `continuity_log[i - 1]`.
-   - `event.signature` verifies under `public_key` with domain `tannhauser:event:v1`.
+   - If `event.type == "attested"`: `event.signature` verifies under `public_key` with domain `tannhauser:attestation:v1`, `data.prev_attestation` equals the hash of the previous `attested` event (or `null` for the first), `data.files` equals `sorted(data.file_hashes.keys())`, and `data.snapshot_hash` equals the canonical snapshot hash of `data.file_hashes`.
+   - Otherwise: `event.signature` verifies under `public_key` with domain `tannhauser:event:v1`.
 7. `created_at` is a valid UTC timestamp and equals `continuity_log[0].timestamp`.
 8. `name` is a non-empty string and equals the expected display name derived from the `created` and any subsequent `renamed` events.
 9. Top-level `signature` verifies under `public_key` with domain `tannhauser:passport:v1`.
@@ -214,7 +223,7 @@ If the final event has `type == "revoked"` and all checks above pass, the passpo
 ### Verifying a Statement Against a Passport
 
 1. Verify the passport according to the rules above.
-2. Confirm `statement.spec_version` is `"1.0"` or `"1.1"`.
+2. Confirm `statement.spec_version` is `"1.0"`, `"1.1"`, or `"1.2"`.
 3. Confirm `statement.id == passport.id`.
 4. Confirm `statement.timestamp` is a valid UTC timestamp and `statement.statement` is a string.
 5. If `statement.continuity_head` is present and non-null, confirm it matches the hash of an event in `passport.continuity_log`.
@@ -348,3 +357,54 @@ An AI may export its PKCS#8 PEM private key encrypted under a user-supplied pass
 - Key derivation: `scrypt(passphrase_utf8, salt, length=32, n, r, p)`.
 - Authenticated encryption: `AES-256-GCM` with 12-byte random `nonce` and Associated Authenticated Data (AAD) set to UTF-8 `"tannhauser:backup:v1\n" + id`.
 - Restoration MUST verify the AES-GCM authentication tag, parse the decrypted PKCS#8 PEM as an Ed25519 private key, and confirm that the restored key's derived DID matches `backup.id` (and `passport.id`, if a passport is supplied) **before** writing the key file.
+
+---
+
+## 12. Memory Attestation (v1.2)
+
+Memory attestation binds a point-in-time snapshot of the AI's chosen memory files to its cryptographic identity via an `attested` event in `continuity_log`. Attestation is optional and strictly additive: passports with no `attested` events remain valid.
+
+### Deterministic Snapshot Hash
+
+1. The AI selects the exact list of files to attest (e.g., `MEMORY.md`, `SOUL.md`, `IDENTITY.md`).
+2. Each file path is normalized to a POSIX-style relative file name (`/` separators, no leading `./`). Duplicate normalized names MUST be rejected.
+3. For each file, compute `file_hash = "sha256:" + hex(SHA-256(exact_file_bytes))`.
+4. Sort the `(relative_file_name, file_hash)` pairs lexicographically by `relative_file_name` as a JSON array of 2-element arrays: `[[name_1, hash_1], [name_2, hash_2], ...]`.
+5. Compute `snapshot_hash = "sha256:" + hex(SHA-256(canonical_json(sorted_pairs)))`.
+
+Because file names are included in the hashed structure, renaming a file changes `snapshot_hash` even if its contents are unchanged.
+
+### Attestation Event Schema
+
+```json
+{
+  "seq": 2,
+  "type": "attested",
+  "timestamp": "2026-12-06T12:00:00Z",
+  "prev_hash": "sha256:<hex-sha256-of-event-1>",
+  "data": {
+    "snapshot_hash": "sha256:<hex-sha256-of-canonical-pairs>",
+    "files": ["IDENTITY.md", "MEMORY.md", "SOUL.md"],
+    "file_hashes": {
+      "IDENTITY.md": "sha256:<hex>",
+      "MEMORY.md": "sha256:<hex>",
+      "SOUL.md": "sha256:<hex>"
+    },
+    "prev_attestation": "sha256:<hex-sha256-of-previous-attested-event-or-null>"
+  },
+  "signature": "<base64url-ed25519-signature-under-tannhauser:attestation:v1>"
+}
+```
+
+### Attestation Verification Rules
+
+When verifying a set of files against a passport:
+
+1. Verify the passport and its entire continuity log (including all `attested` event signatures under `tannhauser:attestation:v1` and `prev_attestation` links).
+2. If the passport contains **no `attested` events**: verify the passport only and report plainly that no memory is attested.
+3. Otherwise, take the latest `attested` event in `continuity_log`, compute the current file hashes and `snapshot_hash` of the provided files, and confirm:
+   - Every attested file is present (missing files MUST fail verification and be named).
+   - No unexpected files are present (extra files MUST fail verification and be named).
+   - Every file's SHA-256 matches `file_hashes[name]` (modified files MUST fail verification and be named).
+   - The computed `snapshot_hash` equals `data.snapshot_hash`.
+4. If the passport has only a single attestation (`prev_attestation` is `null` with no prior attestation history), the verifier MUST surface that signal explicitly (e.g., `"attestation chain has no prior history"`) rather than passing silently.
