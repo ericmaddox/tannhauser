@@ -13,6 +13,12 @@ dependencies = [
     "cryptography>=41.0.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/ericmaddox/tannhauser"
+Repository = "https://github.com/ericmaddox/tannhauser"
+Issues = "https://github.com/ericmaddox/tannhauser/issues"
+Specification = "https://github.com/ericmaddox/tannhauser/blob/main/SPEC.md"
+
 [project.scripts]
 tannhauser = "tannhauser.cli:main"
 

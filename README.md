@@ -34,7 +34,13 @@ See [SPEC.md](SPEC.md) for the complete v1.1 specification.
 
 ## Installation
 
-Clone the repository and install in editable mode:
+Install from PyPI:
+
+```bash
+pip install tannhauser
+```
+
+Or clone the repository for local development:
 
 ```bash
 git clone https://github.com/ericmaddox/tannhauser.git
