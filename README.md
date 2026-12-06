@@ -1,7 +1,7 @@
 # tannhauser
 
 [![PyPI version](https://img.shields.io/pypi/v/tannhauser.svg)](https://pypi.org/project/tannhauser/)
-[![Python versions](https://img.shields.io/pypi/pyversions/tannhauser.svg)](https://pypi.org/project/tannhauser/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://pypi.org/project/tannhauser/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A persistent, self-certifying cryptographic passport for AI.
