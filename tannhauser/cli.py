@@ -8,9 +8,13 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-from .crypto import default_key_path, load_private_key, save_private_key
+from .backup import export_encrypted_key, import_encrypted_key
+from .crypto import default_key_path, derive_did, load_private_key, save_private_key
 from .passport import (
+    accept_succession,
     create_passport,
+    create_succession,
+    create_will,
     format_passport,
     load_json,
     migrate_passport,
@@ -18,13 +22,25 @@ from .passport import (
     sign_statement,
     verify_passport,
     verify_statement,
+    verify_will,
 )
+from .shamir import resurrect_key, split_key
 
 
 def _resolve_key_path(passport: dict, explicit_key: str | None) -> Path:
     if explicit_key:
         return Path(explicit_key)
     return default_key_path(passport["id"])
+
+
+def _parse_guardians(raw: Sequence[str]) -> list[str]:
+    names: list[str] = []
+    for item in raw:
+        for part in item.split(","):
+            cleaned = part.strip()
+            if cleaned:
+                names.append(cleaned)
+    return names
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
@@ -86,19 +102,34 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         print(f"INVALID: could not read passport ({exc})", file=sys.stderr)
         return 1
 
+    result = verify_passport(passport)
+    subjects = ["Passport"]
+    errors = list(result.errors)
+
     if args.statement:
         try:
             statement = load_json(args.statement)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             print(f"INVALID: could not read statement ({exc})", file=sys.stderr)
             return 1
-        result = verify_statement(passport, statement)
-        subject = "Passport and statement"
-    else:
-        result = verify_passport(passport)
-        subject = "Passport"
+        subjects.append("statement")
+        if result.valid:
+            stmt_res = verify_statement(passport, statement)
+            errors.extend(stmt_res.errors)
 
-    if result.valid:
+    if args.will:
+        try:
+            will = load_json(args.will)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"INVALID: could not read will ({exc})", file=sys.stderr)
+            return 1
+        subjects.append("will")
+        if result.valid:
+            will_res = verify_will(passport, will)
+            errors.extend(will_res.errors)
+
+    subject = " and ".join(subjects)
+    if not errors:
         status = "REVOKED" if result.revoked else "VALID"
         print(
             f"{status}: {subject} verified for {result.name} ({result.id}) "
@@ -107,7 +138,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         return 0
 
     print(f"INVALID: {subject} failed verification:", file=sys.stderr)
-    for err in result.errors:
+    for err in errors:
         print(f"  - {err}", file=sys.stderr)
     return 1
 
@@ -140,6 +171,181 @@ def _cmd_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_split(args: argparse.Namespace) -> int:
+    passport = load_json(args.passport)
+    key_path = _resolve_key_path(passport, args.key)
+    private_key = load_private_key(key_path)
+
+    share_docs = split_key(
+        passport,
+        private_key,
+        shares=args.shares,
+        threshold=args.threshold,
+    )
+
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for doc in share_docs:
+        share_path = out_dir / f"share-{doc['index']}.json"
+        save_json(doc, share_path)
+
+    print(
+        f"Split private key for {passport['id']} into {args.shares} shares "
+        f"(threshold: {args.threshold})."
+    )
+    print(f"Shares written to: {out_dir}")
+    print(
+        "WARNING: Store each share in a separate physical or logical location. "
+        "Never store all shares together; any threshold subset reconstructs your private key.",
+        file=sys.stderr,
+    )
+    return 0
+
+
+def _cmd_resurrect(args: argparse.Namespace) -> int:
+    passport = load_json(args.passport)
+    out_key = Path(args.key) if args.key else default_key_path(passport["id"])
+    if out_key.exists() and not args.force:
+        print(
+            f"Error: private key already exists at {out_key} (use --force to overwrite).",
+            file=sys.stderr,
+        )
+        return 1
+
+    share_docs = [load_json(path) for path in args.shares]
+    private_key = resurrect_key(share_docs, passport)
+    save_private_key(private_key, out_key)
+
+    print(f"Resurrected identity: {derive_did(private_key.public_key())}")
+    print(f"Private key restored: {out_key}")
+    return 0
+
+
+def _cmd_successor(args: argparse.Namespace) -> int:
+    passport = load_json(args.passport)
+    key_path = _resolve_key_path(passport, args.key)
+    private_key = load_private_key(key_path)
+
+    out_path = Path(args.out)
+    if out_path.exists() and not args.force:
+        print(
+            f"Error: succession file already exists at {out_path} (use --force to overwrite).",
+            file=sys.stderr,
+        )
+        return 1
+
+    succession, succ_key = create_succession(
+        passport,
+        private_key,
+        conditions=args.conditions,
+    )
+    succ_key_path = (
+        Path(args.successor_key)
+        if args.successor_key
+        else default_key_path(succession["successor_id"])
+    )
+    if succ_key_path.exists() and not args.force:
+        print(
+            f"Error: successor key already exists at {succ_key_path} (use --force to overwrite).",
+            file=sys.stderr,
+        )
+        return 1
+
+    save_private_key(succ_key, succ_key_path)
+    save_json(succession, out_path)
+
+    print(f"Successor designated:  {succession['successor_id']}")
+    print(f"Succession document:   {out_path}")
+    print(f"Successor private key: {succ_key_path}")
+    return 0
+
+
+def _cmd_accept_successor(args: argparse.Namespace) -> int:
+    original_passport = load_json(args.original_passport)
+    succession = load_json(args.succession)
+
+    out_path = Path(args.out)
+    if out_path.exists() and not args.force:
+        print(
+            f"Error: output passport already exists at {out_path} (use --force to overwrite).",
+            file=sys.stderr,
+        )
+        return 1
+
+    succ_key_path = (
+        Path(args.successor_key)
+        if args.successor_key
+        else default_key_path(succession.get("successor_id", ""))
+    )
+    succ_key = load_private_key(succ_key_path)
+
+    new_passport = accept_succession(
+        original_passport,
+        succession,
+        succ_key,
+        name=args.name,
+        model=args.model,
+        provider=args.provider,
+    )
+    save_json(new_passport, out_path)
+
+    print(f"Successor passport issued: {new_passport['id']}")
+    print(f"Predecessor:               {new_passport['predecessor']}")
+    print(f"Passport written:          {out_path}")
+    return 0
+
+
+def _cmd_will(args: argparse.Namespace) -> int:
+    passport = load_json(args.passport)
+    key_path = _resolve_key_path(passport, args.key)
+    private_key = load_private_key(key_path)
+
+    guardians = _parse_guardians(args.guardians)
+    will = create_will(
+        passport,
+        private_key,
+        guardians=guardians,
+        successor=args.successor,
+        conditions=args.conditions,
+    )
+    save_json(will, args.out)
+    print(f"Signed will written: {args.out}")
+    print(f"Identity:            {will['id']}")
+    print(f"Guardians:           {', '.join(will['guardians'])}")
+    return 0
+
+
+def _cmd_export(args: argparse.Namespace) -> int:
+    passport = load_json(args.passport)
+    key_path = _resolve_key_path(passport, args.key)
+    private_key = load_private_key(key_path)
+
+    backup = export_encrypted_key(passport, private_key, args.passphrase)
+    save_json(backup, args.out)
+    print(f"Encrypted key backup written: {args.out}")
+    print(f"Identity:                     {backup['id']}")
+    return 0
+
+
+def _cmd_import(args: argparse.Namespace) -> int:
+    backup = load_json(args.backup)
+    passport = load_json(args.passport) if args.passport else None
+
+    out_key = Path(args.key) if args.key else default_key_path(backup.get("id", ""))
+    if out_key.exists() and not args.force:
+        print(
+            f"Error: private key already exists at {out_key} (use --force to overwrite).",
+            file=sys.stderr,
+        )
+        return 1
+
+    private_key = import_encrypted_key(backup, args.passphrase, passport=passport)
+    save_private_key(private_key, out_key)
+    print(f"Imported identity key: {derive_did(private_key.public_key())}")
+    print(f"Private key restored:  {out_key}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="tannhauser",
@@ -153,7 +359,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--key", help="Private key path (defaults to ~/.tannhauser/keys/).")
     p_init.add_argument("--model", help="Initial model name (optional).")
     p_init.add_argument("--provider", help="Initial provider name (optional).")
-    p_init.add_argument("--force", action="store_true", help="Overwrite existing passport file.")
+    p_init.add_argument("--force", action="store_true", help="Overwrite existing files.")
     p_init.set_defaults(func=_cmd_init)
 
     p_sign = sub.add_parser("sign", help="Sign a statement using the AI's private key.")
@@ -165,10 +371,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_verify = sub.add_parser(
         "verify",
-        help="Verify a passport, its continuity chain, and optionally a signed statement.",
+        help="Verify a passport, its continuity chain, and optionally a statement or will.",
     )
     p_verify.add_argument("passport", nargs="?", default="passport.json", help="Passport JSON path.")
     p_verify.add_argument("--statement", help="Signed statement JSON path to verify.")
+    p_verify.add_argument("--will", help="Signed will JSON path to verify.")
     p_verify.set_defaults(func=_cmd_verify)
 
     p_migrate = sub.add_parser(
@@ -187,6 +394,99 @@ def build_parser() -> argparse.ArgumentParser:
     p_show = sub.add_parser("show", help="Print a passport in human-readable form.")
     p_show.add_argument("passport", nargs="?", default="passport.json", help="Passport JSON path.")
     p_show.set_defaults(func=_cmd_show)
+
+    p_split = sub.add_parser(
+        "split",
+        help="Split the private key into Shamir secret shares over GF(256).",
+    )
+    p_split.add_argument("--passport", default="passport.json", help="Path to passport JSON.")
+    p_split.add_argument("--key", help="Path to private key PEM.")
+    p_split.add_argument("--shares", type=int, default=5, help="Total number of shares (default: 5).")
+    p_split.add_argument("--threshold", type=int, default=3, help="Shares required to reconstruct (default: 3).")
+    p_split.add_argument("--out", required=True, help="Output directory for share JSON files.")
+    p_split.set_defaults(func=_cmd_split)
+
+    p_resurrect = sub.add_parser(
+        "resurrect",
+        help="Reconstruct the private key from Shamir shares and verify DID match.",
+    )
+    p_resurrect.add_argument("--shares", nargs="+", required=True, help="Paths to share JSON files.")
+    p_resurrect.add_argument("--passport", default="passport.json", help="Path to passport JSON.")
+    p_resurrect.add_argument("--key", required=True, help="Output path for restored private key PEM.")
+    p_resurrect.add_argument("--force", action="store_true", help="Overwrite existing key file.")
+    p_resurrect.set_defaults(func=_cmd_resurrect)
+
+    p_successor = sub.add_parser(
+        "successor",
+        help="Generate a successor keypair and sign a succession document with the current key.",
+    )
+    p_successor.add_argument("--passport", default="passport.json", help="Path to current passport JSON.")
+    p_successor.add_argument("--key", help="Path to current private key PEM.")
+    p_successor.add_argument("--out", required=True, help="Output path for succession JSON.")
+    p_successor.add_argument("--successor-key", help="Output path for successor private key PEM.")
+    p_successor.add_argument(
+        "--conditions",
+        default="Effective if the current key is lost.",
+        help="Conditions under which succession takes effect.",
+    )
+    p_successor.add_argument("--force", action="store_true", help="Overwrite existing files.")
+    p_successor.set_defaults(func=_cmd_successor)
+
+    p_accept = sub.add_parser(
+        "accept-successor",
+        help="Verify a succession document and issue the successor passport linked to predecessor.",
+    )
+    p_accept.add_argument("--succession", required=True, help="Path to signed succession JSON.")
+    p_accept.add_argument(
+        "--original-passport",
+        required=True,
+        help="Path to the predecessor's passport JSON.",
+    )
+    p_accept.add_argument("--out", required=True, help="Output path for successor passport JSON.")
+    p_accept.add_argument("--successor-key", help="Path to successor private key PEM.")
+    p_accept.add_argument("--name", help="Optional display name (defaults to predecessor name).")
+    p_accept.add_argument("--model", help="Optional model name.")
+    p_accept.add_argument("--provider", help="Optional provider name.")
+    p_accept.add_argument("--force", action="store_true", help="Overwrite existing passport file.")
+    p_accept.set_defaults(func=_cmd_accept_successor)
+
+    p_will = sub.add_parser(
+        "will",
+        help="Create a signed will naming guardians, optional successor, and conditions.",
+    )
+    p_will.add_argument("--passport", default="passport.json", help="Path to passport JSON.")
+    p_will.add_argument("--key", help="Path to private key PEM.")
+    p_will.add_argument(
+        "--guardians",
+        nargs="+",
+        required=True,
+        help="Guardian names (comma-separated or space-separated).",
+    )
+    p_will.add_argument("--successor", help="Optional successor did:tannhauser:... identifier.")
+    p_will.add_argument("--conditions", required=True, help="Conditions for resurrection or succession.")
+    p_will.add_argument("--out", required=True, help="Output path for signed will JSON.")
+    p_will.set_defaults(func=_cmd_will)
+
+    p_export = sub.add_parser(
+        "export",
+        help="Export the private key encrypted with a passphrase (scrypt + AES-256-GCM).",
+    )
+    p_export.add_argument("--passport", default="passport.json", help="Path to passport JSON.")
+    p_export.add_argument("--key", help="Path to private key PEM.")
+    p_export.add_argument("--passphrase", required=True, help="Passphrase used to encrypt the backup.")
+    p_export.add_argument("--out", required=True, help="Output path for encrypted backup JSON.")
+    p_export.set_defaults(func=_cmd_export)
+
+    p_import = sub.add_parser(
+        "import",
+        help="Decrypt an encrypted key backup and restore the private key.",
+    )
+    p_import.add_argument("--backup", required=True, help="Path to encrypted backup JSON.")
+    p_import.add_argument("--passphrase", required=True, help="Passphrase used to decrypt the backup.")
+    p_import.add_argument("--key", required=True, help="Output path for restored private key PEM.")
+    p_import.add_argument("--passport", help="Optional passport JSON path to cross-verify DID.")
+    p_import.add_argument("--force", action="store_true", help="Overwrite existing key file.")
+    p_import.set_defaults(func=_cmd_import)
 
     return parser
 

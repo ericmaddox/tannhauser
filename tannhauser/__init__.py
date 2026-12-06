@@ -1,5 +1,6 @@
 """Tannhauser: a persistent, self-certifying cryptographic passport for AI."""
 
+from .backup import export_encrypted_key, import_encrypted_key
 from .crypto import (
     derive_did,
     generate_keypair,
@@ -9,8 +10,12 @@ from .crypto import (
 )
 from .passport import (
     SPEC_VERSION,
+    SPEC_VERSION_V11,
     VerificationResult,
+    accept_succession,
     create_passport,
+    create_succession,
+    create_will,
     current_shell,
     format_passport,
     load_json,
@@ -21,25 +26,40 @@ from .passport import (
     sign_statement,
     verify_passport,
     verify_statement,
+    verify_succession,
+    verify_will,
 )
+from .shamir import reconstruct_secret, resurrect_key, split_key, split_secret
 
 __all__ = [
     "SPEC_VERSION",
+    "SPEC_VERSION_V11",
     "VerificationResult",
+    "accept_succession",
     "create_passport",
+    "create_succession",
+    "create_will",
     "current_shell",
     "derive_did",
+    "export_encrypted_key",
     "format_passport",
     "generate_keypair",
     "hash_object",
+    "import_encrypted_key",
     "load_json",
     "load_private_key",
     "migrate_passport",
+    "reconstruct_secret",
     "rename_passport",
+    "resurrect_key",
     "revoke_passport",
     "save_json",
     "save_private_key",
     "sign_statement",
+    "split_key",
+    "split_secret",
     "verify_passport",
     "verify_statement",
+    "verify_succession",
+    "verify_will",
 ]

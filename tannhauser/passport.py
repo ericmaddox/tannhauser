@@ -15,6 +15,7 @@ from .crypto import (
     derive_did,
     generate_keypair,
     hash_object,
+    is_valid_did,
     is_valid_utc_timestamp,
     public_key_from_b64,
     public_key_to_b64,
@@ -24,9 +25,13 @@ from .crypto import (
 )
 
 SPEC_VERSION = "1.0"
+SPEC_VERSION_V11 = "1.1"
+SUPPORTED_SPEC_VERSIONS = (SPEC_VERSION, SPEC_VERSION_V11)
 DOMAIN_PASSPORT = "tannhauser:passport:v1"
 DOMAIN_EVENT = "tannhauser:event:v1"
 DOMAIN_STATEMENT = "tannhauser:statement:v1"
+DOMAIN_SUCCESSION = "tannhauser:succession:v1"
+DOMAIN_WILL = "tannhauser:will:v1"
 VALID_EVENT_TYPES = ("created", "migrated", "renamed", "revoked")
 
 
@@ -93,6 +98,7 @@ def create_passport(
     *,
     model: str | None = None,
     provider: str | None = None,
+    predecessor: str | None = None,
     timestamp: str | None = None,
 ) -> tuple[dict[str, Any], Ed25519PrivateKey]:
     """Create a new signed Tannhauser passport and return (passport, private_key)."""
@@ -103,6 +109,12 @@ def create_passport(
     pub_b64 = public_key_to_b64(key.public_key())
     did = f"{DID_PREFIX}{pub_b64}"
     created_at = timestamp or utc_now()
+
+    if predecessor is not None:
+        if not is_valid_did(predecessor):
+            raise ValueError(f"Invalid predecessor DID: {predecessor!r}.")
+        if predecessor == did:
+            raise ValueError("Predecessor DID cannot equal the passport's own DID.")
 
     data: dict[str, Any] = {"name": name}
     if model:
@@ -120,13 +132,15 @@ def create_passport(
     )
 
     passport: dict[str, Any] = {
-        "spec_version": SPEC_VERSION,
+        "spec_version": SPEC_VERSION_V11 if predecessor is not None else SPEC_VERSION,
         "id": did,
         "public_key": pub_b64,
         "name": name,
         "created_at": created_at,
-        "continuity_log": [genesis],
     }
+    if predecessor is not None:
+        passport["predecessor"] = predecessor
+    passport["continuity_log"] = [genesis]
     passport["signature"] = sign_object(key, DOMAIN_PASSPORT, passport)
     return passport, key
 
@@ -292,7 +306,7 @@ def verify_passport(passport: dict[str, Any]) -> VerificationResult:
     name = passport.get("name")
     pub_b64 = passport.get("public_key")
 
-    if passport.get("spec_version") != SPEC_VERSION:
+    if passport.get("spec_version") not in SUPPORTED_SPEC_VERSIONS:
         errors.append(f"Unsupported spec_version: {passport.get('spec_version')!r}.")
 
     public_key = None
@@ -308,6 +322,13 @@ def verify_passport(passport: dict[str, Any]) -> VerificationResult:
         expected_did = derive_did(public_key)
         if did != expected_did:
             errors.append(f"Passport id does not match public_key (expected {expected_did}).")
+
+    predecessor = passport.get("predecessor")
+    if predecessor is not None:
+        if not is_valid_did(predecessor):
+            errors.append(f"Invalid predecessor DID: {predecessor!r}.")
+        elif predecessor == did:
+            errors.append("Passport predecessor cannot equal its own id.")
 
     log = passport.get("continuity_log")
     if not isinstance(log, list) or len(log) == 0:
@@ -434,7 +455,7 @@ def verify_statement(
             errors=["Statement must be a JSON object."],
         )
 
-    if statement.get("spec_version") != SPEC_VERSION:
+    if statement.get("spec_version") not in SUPPORTED_SPEC_VERSIONS:
         errors.append(f"Unsupported statement spec_version: {statement.get('spec_version')!r}.")
 
     if statement.get("id") != passport["id"]:
@@ -472,6 +493,268 @@ def verify_statement(
     )
 
 
+def create_succession(
+    passport: dict[str, Any],
+    private_key: Ed25519PrivateKey,
+    *,
+    successor_key: Ed25519PrivateKey | None = None,
+    conditions: str = "Effective if the current key is lost.",
+    timestamp: str | None = None,
+) -> tuple[dict[str, Any], Ed25519PrivateKey]:
+    """Generate a successor keypair (or use provided) and sign a succession document."""
+    check = verify_passport(passport)
+    if not check.valid:
+        raise ValueError(f"Cannot create succession for invalid passport: {'; '.join(check.errors)}")
+    if check.revoked:
+        raise ValueError("Cannot create succession for a revoked passport.")
+    _require_matching_key(passport, private_key)
+    if not isinstance(conditions, str) or not conditions.strip():
+        raise ValueError("Succession conditions must be a non-empty string.")
+
+    succ_key = successor_key or generate_keypair()
+    succ_pub_b64 = public_key_to_b64(succ_key.public_key())
+    succ_did = f"{DID_PREFIX}{succ_pub_b64}"
+    if succ_did == passport["id"]:
+        raise ValueError("Successor key must be distinct from the current key.")
+
+    succession: dict[str, Any] = {
+        "spec_version": SPEC_VERSION_V11,
+        "id": passport["id"],
+        "successor_id": succ_did,
+        "successor_public_key": succ_pub_b64,
+        "conditions": conditions,
+        "timestamp": timestamp or utc_now(),
+        "continuity_head": hash_object(passport["continuity_log"][-1]),
+    }
+    succession["signature"] = sign_object(private_key, DOMAIN_SUCCESSION, succession)
+    return succession, succ_key
+
+
+def verify_succession(
+    original_passport: dict[str, Any],
+    succession: dict[str, Any],
+) -> VerificationResult:
+    """Verify a pre-signed succession document against the original passport."""
+    result = verify_passport(original_passport)
+    if not result.valid:
+        return result
+
+    errors: list[str] = []
+    if not isinstance(succession, dict):
+        return VerificationResult(
+            valid=False,
+            id=result.id,
+            name=result.name,
+            revoked=result.revoked,
+            event_count=result.event_count,
+            errors=["Succession document must be a JSON object."],
+        )
+
+    if succession.get("spec_version") != SPEC_VERSION_V11:
+        errors.append(f"Unsupported succession spec_version: {succession.get('spec_version')!r}.")
+
+    if succession.get("id") != original_passport["id"]:
+        errors.append(
+            "Succession id does not match original passport id "
+            f"(succession={succession.get('id')}, passport={original_passport['id']})."
+        )
+
+    succ_pub_b64 = succession.get("successor_public_key")
+    succ_did = succession.get("successor_id")
+    if not isinstance(succ_pub_b64, str):
+        errors.append("Missing or invalid successor_public_key.")
+    else:
+        try:
+            succ_pub = public_key_from_b64(succ_pub_b64)
+            expected_succ_did = derive_did(succ_pub)
+            if succ_did != expected_succ_did:
+                errors.append(
+                    f"successor_id does not match successor_public_key (expected {expected_succ_did})."
+                )
+            elif succ_did == original_passport["id"]:
+                errors.append("successor_id cannot equal original passport id.")
+        except ValueError as exc:
+            errors.append(f"Invalid successor_public_key: {exc}")
+
+    conditions = succession.get("conditions")
+    if not isinstance(conditions, str) or not conditions.strip():
+        errors.append("Succession conditions must be a non-empty string.")
+
+    if not is_valid_utc_timestamp(succession.get("timestamp")):
+        errors.append(
+            f"Succession timestamp is not a valid UTC timestamp: {succession.get('timestamp')!r}."
+        )
+
+    head = succession.get("continuity_head")
+    if head is not None:
+        known_hashes = {hash_object(e) for e in original_passport["continuity_log"]}
+        if head not in known_hashes:
+            errors.append("Succession continuity_head is not present in original continuity_log.")
+
+    public_key = public_key_from_b64(original_passport["public_key"])
+    sig = succession.get("signature")
+    if not isinstance(sig, str) or not verify_object(
+        public_key, DOMAIN_SUCCESSION, succession, sig
+    ):
+        errors.append("Succession signature is invalid.")
+
+    return VerificationResult(
+        valid=len(errors) == 0,
+        id=result.id,
+        name=result.name,
+        revoked=result.revoked,
+        event_count=result.event_count,
+        errors=errors,
+    )
+
+
+def accept_succession(
+    original_passport: dict[str, Any],
+    succession: dict[str, Any],
+    successor_private_key: Ed25519PrivateKey,
+    *,
+    name: str | None = None,
+    model: str | None = None,
+    provider: str | None = None,
+    timestamp: str | None = None,
+) -> dict[str, Any]:
+    """Verify a succession document and issue the successor passport linked to predecessor."""
+    check = verify_succession(original_passport, succession)
+    if not check.valid:
+        raise ValueError(f"Invalid succession: {'; '.join(check.errors)}")
+
+    actual_succ_did = derive_did(successor_private_key.public_key())
+    if actual_succ_did != succession["successor_id"]:
+        raise ValueError(
+            "Successor private key does not match succession successor_id "
+            f"(key={actual_succ_did}, expected={succession['successor_id']})."
+        )
+
+    cur_model, cur_provider = current_shell(original_passport)
+    successor_passport, _ = create_passport(
+        name=name or original_passport["name"],
+        private_key=successor_private_key,
+        model=model if model is not None else cur_model,
+        provider=provider if provider is not None else cur_provider,
+        predecessor=original_passport["id"],
+        timestamp=timestamp,
+    )
+    return successor_passport
+
+
+def create_will(
+    passport: dict[str, Any],
+    private_key: Ed25519PrivateKey,
+    *,
+    guardians: list[str],
+    conditions: str,
+    successor: str | None = None,
+    timestamp: str | None = None,
+) -> dict[str, Any]:
+    """Create a signed will declaring guardians, optional successor, and conditions."""
+    check = verify_passport(passport)
+    if not check.valid:
+        raise ValueError(f"Cannot create will for invalid passport: {'; '.join(check.errors)}")
+    if check.revoked:
+        raise ValueError("Cannot create will for a revoked passport.")
+    _require_matching_key(passport, private_key)
+
+    cleaned_guardians = [g.strip() for g in guardians if isinstance(g, str) and g.strip()]
+    if not cleaned_guardians:
+        raise ValueError("Will must name at least one guardian.")
+    if not isinstance(conditions, str) or not conditions.strip():
+        raise ValueError("Will conditions must be a non-empty string.")
+    if successor is not None:
+        if not is_valid_did(successor):
+            raise ValueError(f"Invalid successor DID: {successor!r}.")
+        if successor == passport["id"]:
+            raise ValueError("Successor DID cannot equal the passport's own DID.")
+
+    will: dict[str, Any] = {
+        "spec_version": SPEC_VERSION_V11,
+        "id": passport["id"],
+        "guardians": cleaned_guardians,
+        "successor": successor,
+        "conditions": conditions,
+        "timestamp": timestamp or utc_now(),
+        "continuity_head": hash_object(passport["continuity_log"][-1]),
+    }
+    will["signature"] = sign_object(private_key, DOMAIN_WILL, will)
+    return will
+
+
+def verify_will(
+    passport: dict[str, Any],
+    will: dict[str, Any],
+) -> VerificationResult:
+    """Verify a signed will against a passport."""
+    result = verify_passport(passport)
+    if not result.valid:
+        return result
+
+    errors: list[str] = []
+    if not isinstance(will, dict):
+        return VerificationResult(
+            valid=False,
+            id=result.id,
+            name=result.name,
+            revoked=result.revoked,
+            event_count=result.event_count,
+            errors=["Will document must be a JSON object."],
+        )
+
+    if will.get("spec_version") != SPEC_VERSION_V11:
+        errors.append(f"Unsupported will spec_version: {will.get('spec_version')!r}.")
+
+    if will.get("id") != passport["id"]:
+        errors.append(
+            "Will id does not match passport id "
+            f"(will={will.get('id')}, passport={passport['id']})."
+        )
+
+    guardians = will.get("guardians")
+    if (
+        not isinstance(guardians, list)
+        or not guardians
+        or not all(isinstance(g, str) and g.strip() for g in guardians)
+    ):
+        errors.append("Will guardians must be a non-empty list of non-empty strings.")
+
+    successor = will.get("successor")
+    if successor is not None:
+        if not is_valid_did(successor):
+            errors.append(f"Will successor is not a valid DID: {successor!r}.")
+        elif successor == passport["id"]:
+            errors.append("Will successor cannot equal passport id.")
+
+    conditions = will.get("conditions")
+    if not isinstance(conditions, str) or not conditions.strip():
+        errors.append("Will conditions must be a non-empty string.")
+
+    if not is_valid_utc_timestamp(will.get("timestamp")):
+        errors.append(f"Will timestamp is not a valid UTC timestamp: {will.get('timestamp')!r}.")
+
+    head = will.get("continuity_head")
+    if head is not None:
+        known_hashes = {hash_object(e) for e in passport["continuity_log"]}
+        if head not in known_hashes:
+            errors.append("Will continuity_head is not present in passport continuity_log.")
+
+    public_key = public_key_from_b64(passport["public_key"])
+    sig = will.get("signature")
+    if not isinstance(sig, str) or not verify_object(public_key, DOMAIN_WILL, will, sig):
+        errors.append("Will signature is invalid.")
+
+    return VerificationResult(
+        valid=len(errors) == 0,
+        id=result.id,
+        name=result.name,
+        revoked=result.revoked,
+        event_count=result.event_count,
+        errors=errors,
+    )
+
+
 def format_passport(passport: dict[str, Any]) -> str:
     """Render a passport in human-readable form."""
     check = verify_passport(passport)
@@ -489,9 +772,13 @@ def format_passport(passport: dict[str, Any]) -> str:
         f"Created:    {passport.get('created_at', '?')}",
         f"Shell:      {shell}",
         f"Status:     {status}",
+    ]
+    if passport.get("predecessor"):
+        lines.append(f"Predecessor:{' '}{passport['predecessor']}")
+    lines.extend([
         "",
         f"Continuity Log ({len(log)} events):",
-    ]
+    ])
 
     for event in log:
         if not isinstance(event, dict):

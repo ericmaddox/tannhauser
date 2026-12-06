@@ -79,6 +79,50 @@ def derive_did(public_key: Ed25519PublicKey) -> str:
     return f"{DID_PREFIX}{public_key_to_b64(public_key)}"
 
 
+def is_valid_did(did: Any) -> bool:
+    """Return True iff did is a valid self-certifying did:tannhauser:<pubkey> string."""
+    if not isinstance(did, str) or not did.startswith(DID_PREFIX):
+        return False
+    try:
+        public_key_from_b64(did.removeprefix(DID_PREFIX))
+        return True
+    except ValueError:
+        return False
+
+
+def private_key_to_raw(private_key: Ed25519PrivateKey) -> bytes:
+    """Export the raw 32-byte Ed25519 private key seed."""
+    return private_key.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+
+
+def private_key_from_raw(raw: bytes) -> Ed25519PrivateKey:
+    """Load an Ed25519 private key from its raw 32-byte seed."""
+    if not isinstance(raw, (bytes, bytearray)) or len(raw) != 32:
+        raise ValueError("Expected 32-byte raw Ed25519 private key.")
+    return Ed25519PrivateKey.from_private_bytes(bytes(raw))
+
+
+def private_key_to_pem(private_key: Ed25519PrivateKey) -> bytes:
+    """Serialize an Ed25519 private key to unencrypted PKCS#8 PEM bytes."""
+    return private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+
+
+def private_key_from_pem(pem: bytes) -> Ed25519PrivateKey:
+    """Deserialize an Ed25519 private key from PKCS#8 PEM bytes."""
+    key = serialization.load_pem_private_key(pem, password=None)
+    if not isinstance(key, Ed25519PrivateKey):
+        raise ValueError("Key data does not contain an Ed25519 private key.")
+    return key
+
+
 def default_key_path(did: str) -> Path:
     """Return the default local private-key path in the AI's key store."""
     suffix = did.removeprefix(DID_PREFIX)[:16]
@@ -89,11 +133,7 @@ def save_private_key(private_key: Ed25519PrivateKey, path: str | Path) -> Path:
     """Write an Ed25519 private key in PKCS#8 PEM format with owner-only permissions."""
     key_path = Path(path)
     key_path.parent.mkdir(parents=True, exist_ok=True)
-    pem = private_key.private_bytes(
-        encoding=serialization.Encoding.PEM,
-        format=serialization.PrivateFormat.PKCS8,
-        encryption_algorithm=serialization.NoEncryption(),
-    )
+    pem = private_key_to_pem(private_key)
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
     if hasattr(os, "O_BINARY"):
         flags |= os.O_BINARY
@@ -109,11 +149,7 @@ def save_private_key(private_key: Ed25519PrivateKey, path: str | Path) -> Path:
 
 def load_private_key(path: str | Path) -> Ed25519PrivateKey:
     """Load an Ed25519 private key from a PEM file."""
-    pem = Path(path).read_bytes()
-    key = serialization.load_pem_private_key(pem, password=None)
-    if not isinstance(key, Ed25519PrivateKey):
-        raise ValueError("Key file does not contain an Ed25519 private key.")
-    return key
+    return private_key_from_pem(Path(path).read_bytes())
 
 
 def canonical_json(obj: Any) -> bytes:
