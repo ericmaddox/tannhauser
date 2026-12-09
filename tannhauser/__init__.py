@@ -20,6 +20,7 @@ from .passport import (
     SPEC_VERSION,
     SPEC_VERSION_V11,
     SPEC_VERSION_V12,
+    SPEC_VERSION_V13,
     VerificationResult,
     accept_succession,
     create_passport,
@@ -40,13 +41,14 @@ from .passport import (
 )
 from .shamir import reconstruct_secret, resurrect_key, split_key, split_secret
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "DOMAIN_ATTESTATION",
     "SPEC_VERSION",
     "SPEC_VERSION_V11",
     "SPEC_VERSION_V12",
+    "SPEC_VERSION_V13",
     "VerificationResult",
     "__version__",
     "accept_succession",

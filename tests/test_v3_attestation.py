@@ -44,8 +44,9 @@ class TestTannhauserV3Attestation(unittest.TestCase):
         f3.write_text("Name: Roy\n", encoding="utf-8")
         return [f1, f2, f3]
 
-    def test_version_is_0_3_0(self) -> None:
-        self.assertEqual(__version__, "0.3.0")
+    def test_version_is_at_least_0_3_0(self) -> None:
+        parts = tuple(int(p) for p in __version__.split("."))
+        self.assertGreaterEqual(parts, (0, 3, 0))
 
     def test_attest_and_verify_roundtrip_and_determinism(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

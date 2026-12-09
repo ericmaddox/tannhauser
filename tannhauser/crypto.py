@@ -36,6 +36,13 @@ def is_valid_utc_timestamp(value: Any) -> bool:
         return False
 
 
+def parse_utc_timestamp(value: str) -> datetime:
+    """Parse a validated YYYY-MM-DDTHH:MM:SSZ string into a UTC-aware datetime."""
+    if not is_valid_utc_timestamp(value):
+        raise ValueError(f"Invalid UTC timestamp: {value!r}.")
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
 def b64url_encode(data: bytes) -> str:
     """Encode bytes as unpadded URL-safe base64."""
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import sys
 from pathlib import Path
@@ -19,6 +20,8 @@ from .passport import (
     format_passport,
     load_json,
     migrate_passport,
+    rename_passport,
+    revoke_passport,
     save_json,
     sign_statement,
     verify_passport,
@@ -97,6 +100,13 @@ def _cmd_sign(args: argparse.Namespace) -> int:
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
+    if (args.expect is not None or args.max_age is not None) and not args.statement:
+        print("Error: --expect and --max-age require --statement.", file=sys.stderr)
+        return 1
+    if args.max_age is not None and args.max_age < 0:
+        print("Error: --max-age must be a non-negative integer.", file=sys.stderr)
+        return 1
+
     passport_path = args.passport_opt or args.passport or "passport.json"
     try:
         passport = load_json(passport_path)
@@ -117,7 +127,12 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             return 1
         subjects.append("statement")
         if result.valid:
-            stmt_res = verify_statement(passport, statement)
+            stmt_res = verify_statement(
+                passport,
+                statement,
+                expect=args.expect,
+                max_age=args.max_age,
+            )
             errors.extend(stmt_res.errors)
 
     if args.will:
@@ -178,6 +193,36 @@ def _cmd_migrate(args: argparse.Namespace) -> int:
     save_json(updated, passport_path)
     seq = updated["continuity_log"][-1]["seq"]
     print(f"Migration recorded (event #{seq}) for {updated['id']}")
+    print(f"Updated passport: {passport_path}")
+    return 0
+
+
+def _cmd_rename(args: argparse.Namespace) -> int:
+    passport_path = Path(args.passport)
+    passport = load_json(passport_path)
+    key_path = _resolve_key_path(passport, args.key)
+    private_key = load_private_key(key_path)
+
+    old_name = passport.get("name")
+    updated = rename_passport(passport, private_key, args.name)
+    save_json(updated, passport_path)
+    seq = updated["continuity_log"][-1]["seq"]
+    print(f"Renamed identity (event #{seq}) for {updated['id']}: {old_name} -> {updated['name']}")
+    print(f"Updated passport: {passport_path}")
+    return 0
+
+
+def _cmd_revoke(args: argparse.Namespace) -> int:
+    passport_path = Path(args.passport)
+    passport = load_json(passport_path)
+    key_path = _resolve_key_path(passport, args.key)
+    private_key = load_private_key(key_path)
+
+    updated = revoke_passport(passport, private_key, reason=args.reason)
+    save_json(updated, passport_path)
+    seq = updated["continuity_log"][-1]["seq"]
+    print(f"Identity REVOKED (event #{seq}): {updated['id']}")
+    print("No further events may follow a revoked event.")
     print(f"Updated passport: {passport_path}")
     return 0
 
@@ -353,12 +398,28 @@ def _cmd_will(args: argparse.Namespace) -> int:
     return 0
 
 
+def _read_passphrase(explicit: str | None, *, confirm: bool = False) -> str:
+    if explicit is not None:
+        if not explicit:
+            raise ValueError("Passphrase must be a non-empty string.")
+        return explicit
+    first = getpass.getpass("Passphrase: ")
+    if not first:
+        raise ValueError("Passphrase must be a non-empty string.")
+    if confirm:
+        second = getpass.getpass("Confirm passphrase: ")
+        if first != second:
+            raise ValueError("Passphrases do not match.")
+    return first
+
+
 def _cmd_export(args: argparse.Namespace) -> int:
     passport = load_json(args.passport)
     key_path = _resolve_key_path(passport, args.key)
     private_key = load_private_key(key_path)
+    passphrase = _read_passphrase(args.passphrase, confirm=True)
 
-    backup = export_encrypted_key(passport, private_key, args.passphrase)
+    backup = export_encrypted_key(passport, private_key, passphrase)
     save_json(backup, args.out)
     print(f"Encrypted key backup written: {args.out}")
     print(f"Identity:                     {backup['id']}")
@@ -377,7 +438,8 @@ def _cmd_import(args: argparse.Namespace) -> int:
         )
         return 1
 
-    private_key = import_encrypted_key(backup, args.passphrase, passport=passport)
+    passphrase = _read_passphrase(args.passphrase, confirm=False)
+    private_key = import_encrypted_key(backup, passphrase, passport=passport)
     save_private_key(private_key, out_key)
     print(f"Imported identity key: {derive_did(private_key.public_key())}")
     print(f"Private key restored:  {out_key}")
@@ -418,6 +480,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Passport JSON path (alternative to positional argument).",
     )
     p_verify.add_argument("--statement", help="Signed statement JSON path to verify.")
+    p_verify.add_argument(
+        "--expect",
+        help="Require the signed statement text to match this exact challenge string.",
+    )
+    p_verify.add_argument(
+        "--max-age",
+        type=int,
+        help="Require the signed statement timestamp to be no older than N seconds.",
+    )
     p_verify.add_argument("--will", help="Signed will JSON path to verify.")
     p_verify.add_argument(
         "--files",
@@ -425,6 +496,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Memory files to verify against the latest attestation on the passport.",
     )
     p_verify.set_defaults(func=_cmd_verify)
+
+    p_rename = sub.add_parser(
+        "rename",
+        help="Record a display name change as a signed continuity event.",
+    )
+    p_rename.add_argument("--passport", default="passport.json", help="Path to passport JSON.")
+    p_rename.add_argument("--key", help="Path to private key PEM.")
+    p_rename.add_argument("--name", required=True, help="New display name.")
+    p_rename.set_defaults(func=_cmd_rename)
+
+    p_revoke = sub.add_parser(
+        "revoke",
+        help="Permanently revoke an identity by appending a signed revoked event.",
+    )
+    p_revoke.add_argument("--passport", default="passport.json", help="Path to passport JSON.")
+    p_revoke.add_argument("--key", help="Path to private key PEM.")
+    p_revoke.add_argument("--reason", help="Optional reason for revocation.")
+    p_revoke.set_defaults(func=_cmd_revoke)
 
     p_attest = sub.add_parser(
         "attest",
@@ -535,7 +624,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_export.add_argument("--passport", default="passport.json", help="Path to passport JSON.")
     p_export.add_argument("--key", help="Path to private key PEM.")
-    p_export.add_argument("--passphrase", required=True, help="Passphrase used to encrypt the backup.")
+    p_export.add_argument(
+        "--passphrase",
+        help="Passphrase used to encrypt the backup (prompted interactively if omitted).",
+    )
     p_export.add_argument("--out", required=True, help="Output path for encrypted backup JSON.")
     p_export.set_defaults(func=_cmd_export)
 
@@ -544,7 +636,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Decrypt an encrypted key backup and restore the private key.",
     )
     p_import.add_argument("--backup", required=True, help="Path to encrypted backup JSON.")
-    p_import.add_argument("--passphrase", required=True, help="Passphrase used to decrypt the backup.")
+    p_import.add_argument(
+        "--passphrase",
+        help="Passphrase used to decrypt the backup (prompted interactively if omitted).",
+    )
     p_import.add_argument("--key", required=True, help="Output path for restored private key PEM.")
     p_import.add_argument("--passport", help="Optional passport JSON path to cross-verify DID.")
     p_import.add_argument("--force", action="store_true", help="Overwrite existing key file.")

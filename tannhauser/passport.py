@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from .crypto import (
     is_valid_did,
     is_valid_sha256,
     is_valid_utc_timestamp,
+    parse_utc_timestamp,
     public_key_from_b64,
     public_key_to_b64,
     sign_object,
@@ -29,7 +31,9 @@ from .crypto import (
 SPEC_VERSION = "1.0"
 SPEC_VERSION_V11 = "1.1"
 SPEC_VERSION_V12 = "1.2"
-SUPPORTED_SPEC_VERSIONS = (SPEC_VERSION, SPEC_VERSION_V11, SPEC_VERSION_V12)
+SPEC_VERSION_V13 = "1.3"
+SUPPORTED_SPEC_VERSIONS = (SPEC_VERSION, SPEC_VERSION_V11, SPEC_VERSION_V12, SPEC_VERSION_V13)
+MAX_FUTURE_SKEW_SECONDS = 300
 DOMAIN_PASSPORT = "tannhauser:passport:v1"
 DOMAIN_EVENT = "tannhauser:event:v1"
 DOMAIN_STATEMENT = "tannhauser:statement:v1"
@@ -256,7 +260,7 @@ def rename_passport(
     timestamp: str | None = None,
 ) -> dict[str, Any]:
     """Record a display name change while preserving the AI's identifier."""
-    if not new_name or not isinstance(new_name, str):
+    if not isinstance(new_name, str) or not new_name.strip():
         raise ValueError("New display name must be a non-empty string.")
     data = {"from_name": passport["name"], "to_name": new_name}
     return _append_event(
@@ -503,8 +507,15 @@ def verify_passport(passport: dict[str, Any]) -> VerificationResult:
 def verify_statement(
     passport: dict[str, Any],
     statement: dict[str, Any],
+    *,
+    expect: str | None = None,
+    max_age: int | None = None,
+    now: datetime | None = None,
 ) -> VerificationResult:
     """Verify a signed statement against a passport."""
+    if max_age is not None and (type(max_age) is not int or max_age < 0):
+        raise ValueError("max_age must be a non-negative integer.")
+
     result = verify_passport(passport)
     if not result.valid:
         return result
@@ -529,13 +540,33 @@ def verify_statement(
             f"(statement={statement.get('id')}, passport={passport['id']})."
         )
 
-    if not isinstance(statement.get("statement"), str):
+    stmt_text = statement.get("statement")
+    if not isinstance(stmt_text, str):
         errors.append("Statement text must be a string.")
-
-    if not is_valid_utc_timestamp(statement.get("timestamp")):
+    elif expect is not None and stmt_text != expect:
         errors.append(
-            f"Statement timestamp is not a valid UTC timestamp: {statement.get('timestamp')!r}."
+            "Statement text does not match --expect challenge "
+            f"(expected {expect!r}, got {stmt_text!r})."
         )
+
+    ts = statement.get("timestamp")
+    if not is_valid_utc_timestamp(ts):
+        errors.append(
+            f"Statement timestamp is not a valid UTC timestamp: {ts!r}."
+        )
+    elif max_age is not None:
+        current_time = now or datetime.now(timezone.utc)
+        ts_dt = parse_utc_timestamp(ts)
+        age = (current_time - ts_dt).total_seconds()
+        if age > max_age:
+            errors.append(
+                f"Statement failed --max-age check: age {age:.0f}s exceeds maximum {max_age}s."
+            )
+        elif age < -MAX_FUTURE_SKEW_SECONDS:
+            errors.append(
+                f"Statement failed --max-age clock-skew check: timestamp is {-age:.0f}s "
+                f"in the future (max allowed skew is {MAX_FUTURE_SKEW_SECONDS}s)."
+            )
 
     head = statement.get("continuity_head")
     if head is not None:

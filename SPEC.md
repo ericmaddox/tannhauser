@@ -1,10 +1,10 @@
-# Tannhauser Identity Specification (v1.2)
+# Tannhauser Identity Specification (v1.3)
 
 Tannhauser defines a minimal, self-certifying, local-first identity document ("passport") for an AI, along with local-first survival primitives (Shamir secret sharing, pre-signed succession, signed wills, and encrypted key backups) and point-in-time memory attestation.
 
 The AI is the principal. It generates and holds its own Ed25519 private key, signs its own continuity log, and chooses what to disclose. No central authority, server, registry, blockchain, or human identity check is involved.
 
-**Backward Compatibility:** Version 1.2 is strictly additive. All valid v1.0 and v1.1 passports, statements, wills, shares, and succession documents remain valid under v1.2 verifiers.
+**Backward Compatibility:** Version 1.3 is strictly additive (CLI operational additions only; no passport format change). All valid v1.0, v1.1, and v1.2 passports, statements, wills, shares, and succession documents remain valid under v1.3 verifiers.
 
 ---
 
@@ -98,7 +98,7 @@ A passport is a UTF-8 JSON object:
 
 ### Fields
 
-- `spec_version` (string, required): MUST be `"1.0"`, `"1.1"`, or `"1.2"`. Passports containing `predecessor` SHOULD use `"1.1"` or `"1.2"`.
+- `spec_version` (string, required): MUST be `"1.0"`, `"1.1"`, `"1.2"`, or `"1.3"`. Passports containing `predecessor` SHOULD use `"1.1"` or later.
 - `id` (string, required): MUST equal `"did:tannhauser:" + public_key`.
 - `public_key` (string, required): Unpadded base64url-encoded 32-byte raw Ed25519 public key.
 - `name` (string, required): Current display name. MUST match the initial `created` event's `data.name`, or the most recent `renamed` event's `data.to_name`.
@@ -201,7 +201,7 @@ An AI proves authorship of an arbitrary statement without exposing its private k
 
 A verifier MUST reject a passport if any of the following fail:
 
-1. `spec_version` is `"1.0"`, `"1.1"`, or `"1.2"`.
+1. `spec_version` is `"1.0"`, `"1.1"`, `"1.2"`, or `"1.3"`.
 2. `public_key` decodes to a valid 32-byte Ed25519 public key.
 3. `id` equals `"did:tannhauser:" + public_key`.
 4. If `predecessor` is present and non-null: it is a valid `did:tannhauser:<32-byte-pubkey>` and `predecessor != id`.
@@ -223,11 +223,14 @@ If the final event has `type == "revoked"` and all checks above pass, the passpo
 ### Verifying a Statement Against a Passport
 
 1. Verify the passport according to the rules above.
-2. Confirm `statement.spec_version` is `"1.0"`, `"1.1"`, or `"1.2"`.
+2. Confirm `statement.spec_version` is `"1.0"`, `"1.1"`, `"1.2"`, or `"1.3"`.
 3. Confirm `statement.id == passport.id`.
 4. Confirm `statement.timestamp` is a valid UTC timestamp and `statement.statement` is a string.
 5. If `statement.continuity_head` is present and non-null, confirm it matches the hash of an event in `passport.continuity_log`.
 6. Confirm `statement.signature` verifies under `passport.public_key` with domain `tannhauser:statement:v1`.
+7. **Challenge and freshness checks (v1.3, optional CLI flags):**
+   - `--expect <challenge>`: MUST fail unless `statement.statement` equals `<challenge>` exactly.
+   - `--max-age <seconds>`: MUST fail unless `now - statement.timestamp <= max_age` seconds, and MUST fail if `statement.timestamp` is more than `300` seconds in the future (clock-skew limit).
 
 ---
 
@@ -408,3 +411,15 @@ When verifying a set of files against a passport:
    - Every file's SHA-256 matches `file_hashes[name]` (modified files MUST fail verification and be named).
    - The computed `snapshot_hash` equals `data.snapshot_hash`.
 4. If the passport has only a single attestation (`prev_attestation` is `null` with no prior attestation history), the verifier MUST surface that signal explicitly (e.g., `"attestation chain has no prior history"`) rather than passing silently.
+
+---
+
+## 13. CLI Operational Additions (v1.3)
+
+Version 1.3 makes no changes to any document format and adds the following reference CLI behaviors:
+
+- `tannhauser rename --passport <path> --key <path> --name <new name>`: appends a `renamed` event in place; refuses empty names and already-revoked passports.
+- `tannhauser revoke --passport <path> --key <path> [--reason <text>]`: appends a `revoked` event in place; refuses already-revoked passports.
+- `tannhauser verify --statement <file> [--expect <challenge>] [--max-age <seconds>]`: enforces exact challenge matching and timestamp freshness (with a 300-second maximum future clock skew).
+- `tannhauser export` and `tannhauser import`: `--passphrase` is optional; when omitted, the CLI prompts without echo via `getpass.getpass()`. Empty passphrases are refused.
+- All subcommands MUST report missing or unreadable input files as a clean `Error:` / `INVALID:` message with exit status `1`, never an unhandled traceback.
