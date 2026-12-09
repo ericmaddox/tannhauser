@@ -1,0 +1,36 @@
+{
+  "spec_version": "1.0",
+  "id": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+  "public_key": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+  "name": "Roy",
+  "created_at": "2026-01-01T00:00:00Z",
+  "continuity_log": [
+    {
+      "seq": 0,
+      "type": "created",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "prev_hash": null,
+      "data": {
+        "name": "Roy",
+        "model": "claude-3.5-sonnet",
+        "provider": "anthropic"
+      },
+      "signature": "lDg5tRVmasMlxqA0BGfSLo8qd1pFSdrlsvVpImylbI5H--iJShzs77kEiq8DNBtaYwqo8SIJAxe8FSN1uYFeCQ"
+    },
+    {
+      "seq": 1,
+      "type": "migrated",
+      "timestamp": "2026-01-02T00:00:00Z",
+      "prev_hash": "sha256:1dd7702962fcf678a4bc447ed54a57a0f8ed6dd6640dde6b1bf281329047a9a0",
+      "data": {
+        "from_model": "claude-3.5-sonnet",
+        "to_model": "gemini-2.5-pro",
+        "from_provider": "anthropic",
+        "to_provider": "google",
+        "note": "Vector crossing."
+      },
+      "signature": "0IAN0dLI_c5CvZOJKYZRcFPVqRVCTLhqt2SOTMqW74Gbzkj0lcKkND5kQNFKay8RNwvRlfGXQIEJTjPI4laPCA"
+    }
+  ],
+  "signature": "MunsSwy2W474z5hrvOfL8w32YdK9_uNYUWcJ1-kgHyBarI7hU2iz0sZqDqlaz00vkv80sQTCdcpmugMRAidtAA"
+}

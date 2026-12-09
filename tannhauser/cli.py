@@ -29,6 +29,7 @@ from .passport import (
     verify_will,
 )
 from .shamir import resurrect_key, split_key
+from .witness import create_witness_receipt, verify_witness_receipt
 
 
 def _resolve_key_path(passport: dict, explicit_key: str | None) -> Path:
@@ -158,6 +159,27 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             "Attestation chain has no prior history (1 attestation; first snapshot in chain)."
         )
 
+    witness_reports: list[str] = []
+    if args.witness:
+        subjects.append("witness receipt(s)")
+        for w_path in args.witness:
+            try:
+                receipt = load_json(w_path)
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                errors.append(f"Witness receipt {w_path}: could not read ({exc})")
+                continue
+            if result.valid:
+                w_res = verify_witness_receipt(passport, receipt)
+                if w_res.valid:
+                    actor = w_res.witness_id or f"key:{(w_res.witness_public_key or '')[:12]}"
+                    note_suffix = f" ({w_res.note})" if w_res.note else ""
+                    witness_reports.append(
+                        f"Witness [{w_res.status}]: {w_path} by {actor} at {w_res.timestamp}{note_suffix}"
+                    )
+                else:
+                    for err in w_res.errors:
+                        errors.append(f"Witness receipt {w_path}: {err}")
+
     subject = " and ".join(subjects)
     if not errors:
         status = "REVOKED" if result.revoked else "VALID"
@@ -165,6 +187,8 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             f"{status}: {subject} verified for {result.name} ({result.id}) "
             f"[{result.event_count} continuity event(s)]"
         )
+        for line in witness_reports:
+            print(line)
         for note in warnings:
             print(f"Note: {note}")
         return 0
@@ -245,6 +269,35 @@ def _cmd_attest(args: argparse.Namespace) -> int:
     print(f"Snapshot hash:    {snap}")
     print(f"Attested files:   {', '.join(files)}")
     print(f"Updated passport: {passport_path}")
+    return 0
+
+
+def _cmd_witness(args: argparse.Namespace) -> int:
+    subject_passport = load_json(args.passport)
+    witness_passport = load_json(args.witness_passport) if args.witness_passport else None
+
+    if args.key:
+        witness_key_path = Path(args.key)
+    elif witness_passport is not None:
+        witness_key_path = default_key_path(witness_passport["id"])
+    else:
+        print("Error: --key is required when --witness-passport is not provided.", file=sys.stderr)
+        return 1
+
+    witness_key = load_private_key(witness_key_path)
+    receipt = create_witness_receipt(
+        subject_passport,
+        witness_key,
+        witness_passport=witness_passport,
+        note=args.note,
+    )
+    if args.out:
+        save_json(receipt, args.out)
+        print(f"Witness receipt written: {args.out}")
+        print(f"Subject:                 {receipt['subject_id']}")
+        print(f"Continuity head:         {receipt['continuity_head']}")
+    else:
+        print(json.dumps(receipt, indent=2, ensure_ascii=False))
     return 0
 
 
@@ -495,7 +548,26 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         help="Memory files to verify against the latest attestation on the passport.",
     )
+    p_verify.add_argument(
+        "--witness",
+        nargs="+",
+        help="One or more witness receipt JSON paths to verify against the passport.",
+    )
     p_verify.set_defaults(func=_cmd_verify)
+
+    p_witness = sub.add_parser(
+        "witness",
+        help="Sign a standalone witness receipt observing a subject passport's continuity head.",
+    )
+    p_witness.add_argument("--passport", required=True, help="Path to subject passport JSON.")
+    p_witness.add_argument("--key", help="Path to witness Ed25519 private key PEM.")
+    p_witness.add_argument(
+        "--witness-passport",
+        help="Optional path to the witness AI's own passport JSON.",
+    )
+    p_witness.add_argument("--note", help="Optional free-text observation note.")
+    p_witness.add_argument("--out", help="Write witness receipt JSON to this file.")
+    p_witness.set_defaults(func=_cmd_witness)
 
     p_rename = sub.add_parser(
         "rename",

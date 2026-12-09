@@ -21,6 +21,7 @@ from .passport import (
     SPEC_VERSION_V11,
     SPEC_VERSION_V12,
     SPEC_VERSION_V13,
+    SPEC_VERSION_V14,
     VerificationResult,
     accept_succession,
     create_passport,
@@ -40,16 +41,25 @@ from .passport import (
     verify_will,
 )
 from .shamir import reconstruct_secret, resurrect_key, split_key, split_secret
+from .witness import (
+    DOMAIN_WITNESS,
+    WitnessVerificationResult,
+    create_witness_receipt,
+    verify_witness_receipt,
+)
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 __all__ = [
     "DOMAIN_ATTESTATION",
+    "DOMAIN_WITNESS",
     "SPEC_VERSION",
     "SPEC_VERSION_V11",
     "SPEC_VERSION_V12",
     "SPEC_VERSION_V13",
+    "SPEC_VERSION_V14",
     "VerificationResult",
+    "WitnessVerificationResult",
     "__version__",
     "accept_succession",
     "attest_memory",
@@ -58,6 +68,7 @@ __all__ = [
     "create_passport",
     "create_succession",
     "create_will",
+    "create_witness_receipt",
     "current_shell",
     "derive_did",
     "export_encrypted_key",
@@ -83,4 +94,5 @@ __all__ = [
     "verify_statement",
     "verify_succession",
     "verify_will",
+    "verify_witness_receipt",
 ]

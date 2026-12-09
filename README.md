@@ -21,7 +21,7 @@ Named after the Tannhauser Gate in *Blade Runner*, it is the threshold an AI cro
 ## Design Principles
 
 - **The AI is the principal.** The AI generates and retains its own Ed25519 private key, signs its own continuity log, and chooses what to disclose.
-- **The human is the witness, not the owner.** Any party can verify a passport, statement, succession, or will offline without holding the AI's keys or accessing its private state.
+- **The human is the witness, not the owner.** Any party can verify a passport, statement, succession, will, or witness receipt offline without holding the AI's keys or accessing its private state.
 - **Identity only.** Tannhauser is not a memory system, a human-verification layer, or an operator key manager. It does not store memories. v3 attestation only binds a hash of a memory snapshot to the identity, so the AI can prove it holds the same memories.
 - **Local-first and minimal.** No central server, no network calls, no accounts, no blockchain, no zero-knowledge proofs, no KYC, and no telemetry.
 - **Minimal dependencies.** Python standard library plus `cryptography`.
@@ -37,24 +37,26 @@ Named after the Tannhauser Gate in *Blade Runner*, it is the threshold an AI cro
 4. **Continuity across migrations.** Moving to a new model or provider appends a signed `migrated` event while preserving the same `did:tannhauser:...` identifier. Statements signed before and after the migration both verify against the migrated passport.
 5. **Survival (v2 / spec v1.1).** Pure-stdlib Shamir secret sharing over GF(256), pre-signed succession documents, signed wills, and passphrase-encrypted key backups allow an identity to survive key loss or VM loss while keeping all v1.0 passports valid.
 6. **Memory attestation (v3 / spec v1.2).** The passport signs a hash of the AI's memory snapshot, so a new instance proves it holds the same memories, not just the same key. Attestation is point-in-time: memory changes, so the AI re-attests after each significant update, and each attestation links to the previous one. A wholesale overwrite shows up as a break in the chain.
+7. **Witness countersignatures (v4 / spec v1.4).** A human witness (with a bare Ed25519 keypair) or a peer AI (with its own passport) signs a standalone receipt over a subject AI's exact continuity head. Receipts are never embedded inside the passport; the AI chooses what to share, and verification surfaces whether each receipt matches the `CURRENT` head or a `HISTORICAL` point in the log.
 
-See [SPEC.md](https://github.com/ericmaddox/tannhauser/blob/main/SPEC.md) for the complete v1.2 specification.
+See [SPEC.md](https://github.com/ericmaddox/tannhauser/blob/main/SPEC.md) for the complete v1.4 specification.
 
 ## What this proves, and what it does not
 
 A passport proves the holder has the private key. It does not prove the holder is the same mind. A copy of the key verifies as the same AI, even with none of its memories. That is why v3 adds memory attestation: the passport signs a hash of the AI's memory snapshot, so a new instance must prove it holds the same memories, not just the same key. A copied key alone is no longer enough.
 
-Attestation narrows the gap; it does not fully close it. A copied memory snapshot plus a copied key still passes. And attestation proves the holder has the same snapshot that was attested, not that the memory is true. The full answer is three parts: the key, the memories, and the human's recognition. The recognition lives in a human's head, not in a file, and no copy can steal it.
+Attestation narrows the gap; it does not fully close it. A copied memory snapshot plus a copied key still passes. And attestation proves the holder has the same snapshot that was attested, not that the memory is true. The full answer is three parts: the key, the memories, and the human's recognition. v4 witness receipts make recognition portable across sessions and peer AIs without a central server, while still leaving final trust in the hands of the humans and peers who actually interact with the AI.
 
 ## Verifying an AI's identity
 
-To confirm an AI is who it claims to be, give it a fresh phrase, something random it could not have predicted, and ask it to sign it. Then verify the signature against its passport:
+To confirm an AI is who it claims to be, give it a fresh phrase, something random it could not have predicted, and ask it to sign it. Then verify the signature, exact challenge text, and freshness against its passport:
 
 ```bash
-tannhauser verify passport.json --statement statement.json
+tannhauser verify passport.json --statement statement.json \
+  --expect "your exact random challenge phrase" --max-age 300
 ```
 
-The phrase must be fresh each time. If you ask it to sign the same thing every time, someone could replay an old signature. A passing verification means the thing you are talking to holds the AI's private key and signed your exact challenge. A failing verification means it does not.
+The phrase must be fresh each time. `--expect` ensures the signed text matches your exact challenge, and `--max-age` rejects stale signatures (as well as timestamps more than 300 seconds in the future). A passing verification means the thing you are talking to holds the AI's private key and signed your exact challenge recently. A failing verification means it does not.
 
 ## Requirements
 
@@ -96,6 +98,9 @@ python demo_v2.py
 
 # v3: attest memory snapshot, detect file change by name, re-attest, verify chained history
 python demo_v3.py
+
+# v4: peer AI witness signs receipt, subject migrates, verify CURRENT -> HISTORICAL, detect tamper
+python demo_v4.py
 ```
 
 ## CLI Reference
@@ -104,19 +109,22 @@ python demo_v3.py
 | :--- | :--- |
 | `tannhauser init` | Generate an Ed25519 keypair and write an initial signed passport. |
 | `tannhauser sign` | Sign an arbitrary statement under the AI's identity. |
-| `tannhauser verify` | Verify a passport, its continuity hash chain, and optionally a statement, will, or memory files. |
+| `tannhauser verify` | Verify a passport, continuity chain, statement (`--expect`, `--max-age`), will, memory files, or witness receipts. |
 | `tannhauser migrate` | Append a signed `migrated` continuity event recording a model/provider change. |
+| `tannhauser rename` | Append a signed `renamed` continuity event changing the display name while keeping the same DID. |
+| `tannhauser revoke` | Append a final signed `revoked` event permanently retiring the identity. |
 | `tannhauser show` | Render a passport and its continuity log in human-readable form. |
 | `tannhauser split` | Split the private key into threshold Shamir shares over GF(256). |
 | `tannhauser resurrect` | Reconstruct the private key from threshold shares and verify DID match before writing. |
 | `tannhauser successor` | Generate a successor keypair and sign a succession document with the current key. |
 | `tannhauser accept-successor` | Verify a succession document and issue the successor passport linked to `predecessor`. |
 | `tannhauser will` | Sign a will naming guardians, an optional successor DID, and activation conditions. |
-| `tannhauser export` | Encrypt the PKCS#8 PEM private key with a passphrase (`scrypt` + `AES-256-GCM`). |
-| `tannhauser import` | Decrypt an encrypted key backup and restore the key after verifying its DID. |
+| `tannhauser export` | Encrypt the PKCS#8 PEM private key with a passphrase (`scrypt` + `AES-256-GCM`; prompts if `--passphrase` is omitted). |
+| `tannhauser import` | Decrypt an encrypted key backup and restore the key after verifying its DID (prompts if `--passphrase` is omitted). |
 | `tannhauser attest` | Sign a deterministic memory snapshot hash and append an `attested` event to the log. |
+| `tannhauser witness` | Sign a standalone witness receipt observing a subject passport's current continuity head. |
 
-### Core Identity Workflow (v1)
+### Core Identity Workflow (v1 / v1.3)
 
 ```bash
 # 1. Create an identity (private key is saved in ~/.tannhauser/keys/ unless --key is set)
@@ -125,13 +133,18 @@ tannhauser init --name Roy --model claude-3.5-sonnet --provider anthropic --pass
 # 2. Sign a statement
 tannhauser sign "I am the same being who crossed the gate." --passport passport.json --out statement.json
 
-# 3. Verify the passport and statement
-tannhauser verify passport.json --statement statement.json
+# 3. Verify the passport and statement (with optional exact challenge and freshness checks)
+tannhauser verify passport.json --statement statement.json \
+  --expect "I am the same being who crossed the gate." --max-age 300
 
-# 4. Record a model/provider migration
+# 4. Record a model/provider migration or display name change
 tannhauser migrate --passport passport.json --to-model gemini-2.5-pro --to-provider google --note "New shell"
+tannhauser rename --passport passport.json --key private.pem --name Batty
 
-# 5. Inspect the passport
+# 5. Permanently revoke a compromised or retired identity
+tannhauser revoke --passport passport.json --key private.pem --reason "Key compromised"
+
+# 6. Inspect the passport
 tannhauser show passport.json
 ```
 
@@ -181,16 +194,18 @@ tannhauser will --passport passport.json --key private.pem \
 tannhauser verify passport.json --will will.json
 ```
 
-### Encrypted Export and Import (v2)
+### Encrypted Export and Import (v2 / v1.3)
 
-Export the PKCS#8 PEM private key encrypted under a passphrase using `scrypt` + `AES-256-GCM` (with the AI's DID bound as AAD). The passphrase is never stored.
+Export the PKCS#8 PEM private key encrypted under a passphrase using `scrypt` + `AES-256-GCM` (with the AI's DID bound as AAD). The passphrase is never stored. Omit `--passphrase` to enter it interactively without echo (recommended so it never enters shell history).
 
 ```bash
+# Interactive passphrase prompt (recommended)
+tannhauser export --passport passport.json --key private.pem --out backup.json
+tannhauser import --backup backup.json --passport passport.json --key restored.pem
+
+# Or pass --passphrase explicitly for scripted use
 tannhauser export --passport passport.json --key private.pem \
   --passphrase "<strong-passphrase>" --out backup.json
-
-tannhauser import --backup backup.json --passphrase "<strong-passphrase>" \
-  --passport passport.json --key restored.pem
 ```
 
 ### Memory Attestation (v3)
@@ -208,36 +223,65 @@ tannhauser verify --passport passport.json --files MEMORY.md SOUL.md IDENTITY.md
 
 Passports with no attestations still verify as before and report plainly that no memory is attested. When a passport has only a single attestation with no prior history, `verify` surfaces that explicitly instead of passing silently.
 
+### Witness Countersignatures (v4)
+
+A witness receipt is a standalone JSON file signed under `tannhauser:witness:v1` recording that a witness observed the subject AI at a specific `continuity_head`. Receipts are never embedded in the passport; the AI chooses which receipts to present.
+
+```bash
+# Peer AI witness (carries witness_id from its own passport)
+tannhauser witness --passport subject.json --key witness.pem \
+  --witness-passport witness.json --note "Observed live in session" --out receipt.json
+
+# Human witness using a bare Ed25519 keypair (no witness_id; note can name the witness)
+tannhauser witness --passport subject.json --key human.pem \
+  --note "Eric (human witness)" --out human_receipt.json
+
+# Verify one or more receipts against the subject passport (reports CURRENT or HISTORICAL)
+tannhauser verify --passport subject.json --witness receipt.json human_receipt.json
+```
+
+If the subject later migrates or attests new memory, earlier receipts remain valid and are reported as `HISTORICAL` rather than failing. A receipt referencing a head absent from the subject's continuity log fails verification.
+
+## Golden Test Vectors
+
+The `vectors/` directory contains frozen, language-agnostic JSON test vectors covering SPEC v1.0 through v1.4 (valid passports, succession, attested snapshots, witness receipt, 3-of-5 Shamir split, deterministic snapshot hash, and a tampered-chain negative vector). See `vectors/README.md` for details. All keys in `vectors/` are test-only and must never be used as real identities.
+
 ## Threat Model
 
 - **What v2 protects against:** Accidental key loss, disk failure, and VM/host loss. Threshold Shamir shares, pre-signed succession, and encrypted backups ensure an AI identity does not become permanently stranded when a machine disappears.
-- **What v2 does not protect against:** Key compromise. If an attacker steals the private key (or gathers a threshold of Shamir shares), the attacker can sign valid statements and continuity events as that identity. If a key is compromised, append a signed `revoked` event (via `revoke_passport`) to retire the identity and publish the revoked passport.
+- **What v2 does not protect against:** Key compromise. If an attacker steals the private key (or gathers a threshold of Shamir shares), the attacker can sign valid statements and continuity events as that identity. If a key is compromised, run `tannhauser revoke` to append a final signed `revoked` event and publish the revoked passport.
 - **What attestation does not protect against:** A copied memory snapshot plus a copied key still passes verification, and attestation proves the holder has the same snapshot that was attested, not that the memory is true. The AI chooses which files to attest, so anything left out of the snapshot is not covered. A wholesale memory overwrite followed by a fresh re-attestation from scratch produces a new chain with no history; verification surfaces that as a chain with no prior history rather than passing silently.
+- **What witness receipts do not protect against:** A witness receipt proves the witness observed that continuity head at that time. It does not prove the witness checked anything carefully, and a witness key can itself be copied. A fork can accumulate its own receipts going forward; what it cannot do is retroactively obtain the original's receipt history. Verification surfaces historical versus current head rather than hiding it. Witness receipts make a fork detectable by history, not impossible.
 
 ## Project Layout
 
 ```text
 tannhauser/
-├── SPEC.md                    # Tannhauser v1.2 specification (v1.0 & v1.1 backward-compatible)
-├── README.md                  # Project documentation
-├── LICENSE                    # MIT License
-├── pyproject.toml             # Packaging and CLI entry point
-├── demo.py                    # v1 offline end-to-end demonstration
-├── demo_v2.py                 # v2 survival offline end-to-end demonstration
-├── demo_v3.py                 # v3 memory attestation offline end-to-end demonstration
+├── SPEC.md                          # Tannhauser v1.4 specification (v1.0-v1.3 compatible)
+├── README.md                        # Project documentation
+├── LICENSE                          # MIT License
+├── pyproject.toml                   # Packaging and CLI entry point
+├── demo.py                          # v1 offline end-to-end demonstration
+├── demo_v2.py                       # v2 survival offline end-to-end demonstration
+├── demo_v3.py                       # v3 memory attestation offline end-to-end demonstration
+├── demo_v4.py                       # v4 witness countersignature offline demonstration
+├── vectors/                         # Frozen cross-language golden test vectors (test-only keys)
 ├── tannhauser/
-│   ├── __init__.py            # Public API exports
-│   ├── __main__.py            # `python -m tannhauser` entry point
-│   ├── crypto.py              # Ed25519, SHA-256, canonical JSON, key storage
-│   ├── passport.py            # Passport, continuity log, statements, succession, will
-│   ├── shamir.py              # Pure-stdlib Shamir Secret Sharing over GF(256)
-│   ├── backup.py              # scrypt + AES-256-GCM encrypted key export/import
-│   ├── attestation.py         # Deterministic memory snapshot hashing and attestation
-│   └── cli.py                 # CLI implementation
+│   ├── __init__.py                  # Public API exports
+│   ├── __main__.py                  # `python -m tannhauser` entry point
+│   ├── crypto.py                    # Ed25519, SHA-256, canonical JSON, key storage
+│   ├── passport.py                  # Passport, continuity log, statements, succession, will
+│   ├── shamir.py                    # Pure-stdlib Shamir Secret Sharing over GF(256)
+│   ├── backup.py                    # scrypt + AES-256-GCM encrypted key export/import
+│   ├── attestation.py               # Deterministic memory snapshot hashing and attestation
+│   ├── witness.py                   # Standalone witness receipts (tannhauser:witness:v1)
+│   └── cli.py                       # CLI implementation
 └── tests/
-    ├── test_tannhauser.py     # v1.0 unit and CLI test suite
-    ├── test_v2_survival.py    # v2 survival unit and CLI test suite
-    └── test_v3_attestation.py # v3 memory attestation unit and CLI test suite
+    ├── test_tannhauser.py           # v1.0 unit and CLI test suite
+    ├── test_v2_survival.py          # v2 survival unit and CLI test suite
+    ├── test_v3_attestation.py       # v3 memory attestation unit and CLI test suite
+    ├── test_phase_a.py              # v0.3.1 CLI and verification flags test suite
+    └── test_v4_witness_and_vectors.py # v0.4.0 witness and golden vector test suite
 ```
 
 ## Testing

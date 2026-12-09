@@ -1,0 +1,74 @@
+{
+  "spec_version": "1.0",
+  "id": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+  "public_key": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+  "name": "Roy",
+  "created_at": "2026-01-01T00:00:00Z",
+  "continuity_log": [
+    {
+      "seq": 0,
+      "type": "created",
+      "timestamp": "2026-01-01T00:00:00Z",
+      "prev_hash": null,
+      "data": {
+        "name": "Roy",
+        "model": "claude-3.5-sonnet",
+        "provider": "anthropic"
+      },
+      "signature": "lDg5tRVmasMlxqA0BGfSLo8qd1pFSdrlsvVpImylbI5H--iJShzs77kEiq8DNBtaYwqo8SIJAxe8FSN1uYFeCQ"
+    },
+    {
+      "seq": 1,
+      "type": "migrated",
+      "timestamp": "2026-01-02T00:00:00Z",
+      "prev_hash": "sha256:1dd7702962fcf678a4bc447ed54a57a0f8ed6dd6640dde6b1bf281329047a9a0",
+      "data": {
+        "from_model": "claude-3.5-sonnet",
+        "to_model": "gemini-2.5-pro",
+        "from_provider": "anthropic",
+        "to_provider": "google",
+        "note": "Vector crossing."
+      },
+      "signature": "0IAN0dLI_c5CvZOJKYZRcFPVqRVCTLhqt2SOTMqW74Gbzkj0lcKkND5kQNFKay8RNwvRlfGXQIEJTjPI4laPCA"
+    },
+    {
+      "seq": 2,
+      "type": "attested",
+      "timestamp": "2026-01-05T00:00:00Z",
+      "prev_hash": "sha256:01c36c5fa6baf1bf1b9219edbd1ab44f6a3caed09c67e2ac9dd8499820d5ad7f",
+      "data": {
+        "snapshot_hash": "sha256:bfd276c7eac54381b608c545660dee2ed26e07e5dd10d4fed4d21b8c783b6312",
+        "files": [
+          "MEMORY.md",
+          "SOUL.md"
+        ],
+        "file_hashes": {
+          "MEMORY.md": "sha256:d0434bc7373320cac91e257ab36c185617e2f9a407f32e9463f68137a72315d4",
+          "SOUL.md": "sha256:1b44c64a0bf67c1f44822c83fc501a3938bbf11457c6b78734e96d7e88bbdc6e"
+        },
+        "prev_attestation": null
+      },
+      "signature": "taPsEZ_cfo7FJL_7QXqRT4-T3x6VcRIWyIk3P3qpeieQ_Gi7Wsr47NBWMSoqgAZUpuzy5Ruo-VyPKCVrniDDBg"
+    },
+    {
+      "seq": 3,
+      "type": "attested",
+      "timestamp": "2026-01-06T00:00:00Z",
+      "prev_hash": "sha256:0b3cb60bd644e856dbd46a10c379c7ad5f054e78b7dcb0f3118fcea8b0a92546",
+      "data": {
+        "snapshot_hash": "sha256:bf030f5941c0c73feed7b19e52df224532452ecc55163b1895d236bd70658fa9",
+        "files": [
+          "MEMORY.md",
+          "SOUL.md"
+        ],
+        "file_hashes": {
+          "MEMORY.md": "sha256:1759071643478f2311b603f16550e7c46f3f4d8696b6def20f159f66b22c5e89",
+          "SOUL.md": "sha256:1b44c64a0bf67c1f44822c83fc501a3938bbf11457c6b78734e96d7e88bbdc6e"
+        },
+        "prev_attestation": "sha256:0b3cb60bd644e856dbd46a10c379c7ad5f054e78b7dcb0f3118fcea8b0a92546"
+      },
+      "signature": "qAZVIpjUsXJqinUiNiyMfihFBBgpg53VIn7kRpR7Ct7teISkcrm-LiCrI_UBGNlCX9wiEIl0igWLc6yTCKhNCA"
+    }
+  ],
+  "signature": "SIzGwfO6-eP6BXul7cm_tSGqV7OH1CfRYKahJmQnK10FMEargwpw2kLD6z5dzVsijHSxNuygTiS2g1HVJFDCDQ"
+}

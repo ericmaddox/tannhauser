@@ -1,10 +1,10 @@
-# Tannhauser Identity Specification (v1.3)
+# Tannhauser Identity Specification (v1.4)
 
-Tannhauser defines a minimal, self-certifying, local-first identity document ("passport") for an AI, along with local-first survival primitives (Shamir secret sharing, pre-signed succession, signed wills, and encrypted key backups) and point-in-time memory attestation.
+Tannhauser defines a minimal, self-certifying, local-first identity document ("passport") for an AI, along with local-first survival primitives (Shamir secret sharing, pre-signed succession, signed wills, and encrypted key backups), point-in-time memory attestation, and portable witness countersignatures.
 
 The AI is the principal. It generates and holds its own Ed25519 private key, signs its own continuity log, and chooses what to disclose. No central authority, server, registry, blockchain, or human identity check is involved.
 
-**Backward Compatibility:** Version 1.3 is strictly additive (CLI operational additions only; no passport format change). All valid v1.0, v1.1, and v1.2 passports, statements, wills, shares, and succession documents remain valid under v1.3 verifiers.
+**Backward Compatibility:** Version 1.4 is strictly additive. All valid v1.0, v1.1, v1.2, and v1.3 passports, statements, wills, shares, and succession documents remain valid under v1.4 verifiers.
 
 ---
 
@@ -35,6 +35,7 @@ Every Ed25519 signature is computed over a domain-separated byte string:
 | Succession document (v1.1) | `tannhauser:succession:v1` |
 | Will document (v1.1) | `tannhauser:will:v1` |
 | Memory attestation event (v1.2) | `tannhauser:attestation:v1` |
+| Witness receipt (v1.4) | `tannhauser:witness:v1` |
 
 The `signature` field is always omitted from the object before canonicalizing and signing. Note that `attested` continuity-log events MUST use `tannhauser:attestation:v1` (not `tannhauser:event:v1`), so an attestation signature can never verify as any other event type.
 
@@ -98,7 +99,7 @@ A passport is a UTF-8 JSON object:
 
 ### Fields
 
-- `spec_version` (string, required): MUST be `"1.0"`, `"1.1"`, `"1.2"`, or `"1.3"`. Passports containing `predecessor` SHOULD use `"1.1"` or later.
+- `spec_version` (string, required): MUST be `"1.0"`, `"1.1"`, `"1.2"`, `"1.3"`, or `"1.4"`. Passports containing `predecessor` SHOULD use `"1.1"` or later.
 - `id` (string, required): MUST equal `"did:tannhauser:" + public_key`.
 - `public_key` (string, required): Unpadded base64url-encoded 32-byte raw Ed25519 public key.
 - `name` (string, required): Current display name. MUST match the initial `created` event's `data.name`, or the most recent `renamed` event's `data.to_name`.
@@ -201,7 +202,7 @@ An AI proves authorship of an arbitrary statement without exposing its private k
 
 A verifier MUST reject a passport if any of the following fail:
 
-1. `spec_version` is `"1.0"`, `"1.1"`, `"1.2"`, or `"1.3"`.
+1. `spec_version` is `"1.0"`, `"1.1"`, `"1.2"`, `"1.3"`, or `"1.4"`.
 2. `public_key` decodes to a valid 32-byte Ed25519 public key.
 3. `id` equals `"did:tannhauser:" + public_key`.
 4. If `predecessor` is present and non-null: it is a valid `did:tannhauser:<32-byte-pubkey>` and `predecessor != id`.
@@ -223,7 +224,7 @@ If the final event has `type == "revoked"` and all checks above pass, the passpo
 ### Verifying a Statement Against a Passport
 
 1. Verify the passport according to the rules above.
-2. Confirm `statement.spec_version` is `"1.0"`, `"1.1"`, `"1.2"`, or `"1.3"`.
+2. Confirm `statement.spec_version` is `"1.0"`, `"1.1"`, `"1.2"`, `"1.3"`, or `"1.4"`.
 3. Confirm `statement.id == passport.id`.
 4. Confirm `statement.timestamp` is a valid UTC timestamp and `statement.statement` is a string.
 5. If `statement.continuity_head` is present and non-null, confirm it matches the hash of an event in `passport.continuity_log`.
@@ -423,3 +424,49 @@ Version 1.3 makes no changes to any document format and adds the following refer
 - `tannhauser verify --statement <file> [--expect <challenge>] [--max-age <seconds>]`: enforces exact challenge matching and timestamp freshness (with a 300-second maximum future clock skew).
 - `tannhauser export` and `tannhauser import`: `--passphrase` is optional; when omitted, the CLI prompts without echo via `getpass.getpass()`. Empty passphrases are refused.
 - All subcommands MUST report missing or unreadable input files as a clean `Error:` / `INVALID:` message with exit status `1`, never an unhandled traceback.
+
+---
+
+## 14. Witness Countersignatures (v1.4)
+
+A witness receipt is a standalone JSON document in which a witness (a human holding a bare Ed25519 keypair, or another AI carrying its own Tannhauser passport) countersigns an observation of a subject AI at one exact point in its continuity log. Receipts are never embedded inside the passport; the subject decides what to disclose.
+
+### Witness Receipt Format
+
+```json
+{
+  "spec_version": "1.4",
+  "witness_public_key": "<base64url-32-byte-ed25519-public-key>",
+  "witness_id": "did:tannhauser:<optional-witness-public-key>",
+  "subject_id": "did:tannhauser:<subject-public-key>",
+  "continuity_head": "sha256:<hex-sha256-of-observed-continuity-event>",
+  "timestamp": "2026-12-09T19:00:00Z",
+  "note": "Observed Roy live in session.",
+  "signature": "<base64url-ed25519-signature-under-tannhauser:witness:v1>"
+}
+```
+
+### Fields
+
+- `spec_version` (string, required): MUST be `"1.4"`.
+- `witness_public_key` (string, required): Unpadded base64url-encoded 32-byte raw Ed25519 public key of the witness.
+- `witness_id` (string, optional): `did:tannhauser:<witness_public_key>`. Omitted when a human witnesses with a bare Ed25519 keypair; MUST equal `"did:tannhauser:" + witness_public_key` whenever present.
+- `subject_id` (string, required): The witnessed AI's `did:tannhauser:...` identifier.
+- `continuity_head` (string, required): `"sha256:<hex>"` hash of the subject's latest continuity event at witness time (same `hash_object` construction as `prev_hash`).
+- `timestamp` (string, required): UTC ISO 8601 timestamp (`YYYY-MM-DDTHH:MM:SSZ`).
+- `note` (string, optional): Free-text observation note (e.g., naming a human witness).
+- `signature` (string, required): Base64url Ed25519 signature over `tannhauser:witness:v1\n` + canonical JSON of the receipt without `signature`.
+
+### Witness Verification Rules
+
+1. Verify the subject passport according to Section 7.
+2. Confirm `receipt.spec_version == "1.4"`.
+3. Confirm `receipt.witness_public_key` decodes to a valid 32-byte Ed25519 public key.
+4. If `receipt.witness_id` is present and non-null, confirm `receipt.witness_id == "did:tannhauser:" + receipt.witness_public_key`.
+5. Confirm `receipt.subject_id == subject_passport.id`.
+6. Confirm `receipt.timestamp` is a valid UTC ISO 8601 timestamp.
+7. Confirm `receipt.continuity_head` is present in `subject_passport.continuity_log`:
+   - If it equals the hash of the latest event in `continuity_log`, report **CURRENT**.
+   - If it matches an earlier event in `continuity_log`, report **HISTORICAL** (a valid observation of an earlier point, not a failure).
+   - If it is absent from `continuity_log`, verification MUST fail.
+8. Confirm `receipt.signature` verifies under `receipt.witness_public_key` with domain `tannhauser:witness:v1`.

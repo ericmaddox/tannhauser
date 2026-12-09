@@ -1,0 +1,10 @@
+{
+  "spec_version": "1.4",
+  "witness_public_key": "F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4",
+  "subject_id": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+  "continuity_head": "sha256:77f8ec810a8bb0b92b6f770b292e669776bfa4792941ee0099f282772dad4a50",
+  "timestamp": "2026-01-07T00:00:00Z",
+  "witness_id": "did:tannhauser:F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4",
+  "note": "Observed Roy at event 3.",
+  "signature": "2xa2WmD9NvcjGPSiAw6QsnDCNnqMcYAWcX0DIOrywi_EFYB5-nQPlwS-S7JCvT5IdXtduw9m5AHl-iM9gF3nAA"
+}

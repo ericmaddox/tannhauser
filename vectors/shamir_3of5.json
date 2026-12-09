@@ -1,0 +1,59 @@
+{
+  "note": "TEST-ONLY key vector. Never use this key as a real identity.",
+  "id": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+  "raw_private_key_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+  "threshold": 3,
+  "total_shares": 5,
+  "shares": [
+    {
+      "spec_version": "1.1",
+      "type": "shamir_share",
+      "id": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+      "index": 1,
+      "threshold": 3,
+      "total_shares": 5,
+      "share": "-P_TFVQyKtjG881gqc6oQbeW250FZ7xH0v0XRI-mu-M",
+      "created_at": "2026-01-08T00:00:00Z"
+    },
+    {
+      "spec_version": "1.1",
+      "type": "shamir_share",
+      "id": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+      "index": 2,
+      "threshold": 3,
+      "total_shares": 5,
+      "share": "fnlOgXq_9Tf4ppY4zt3qNsx18JCx-9vGAY9ZZ_Laf4Q",
+      "created_at": "2026-01-08T00:00:00Z"
+    },
+    {
+      "spec_version": "1.1",
+      "type": "shamir_share",
+      "id": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+      "index": 3,
+      "threshold": 3,
+      "total_shares": 5,
+      "share": "l5eMhT-czv4vREpJdgJTZmryOhyljXaQwmNfMmxt1XY",
+      "created_at": "2026-01-08T00:00:00Z"
+    },
+    {
+      "spec_version": "1.1",
+      "type": "shamir_share",
+      "id": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+      "index": 4,
+      "threshold": 3,
+      "total_shares": 5,
+      "share": "YUuCfG7bvNez35RCUi2Cda4GazZcxoRTM1mKoPFSSZM",
+      "created_at": "2026-01-08T00:00:00Z"
+    },
+    {
+      "spec_version": "1.1",
+      "type": "shamir_share",
+      "id": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+      "index": 5,
+      "threshold": 3,
+      "total_shares": 5,
+      "share": "iKVAeCv4hx5kPUgz6vI7JQiBobpIsCkF8LWM9W_l42E",
+      "created_at": "2026-01-08T00:00:00Z"
+    }
+  ]
+}

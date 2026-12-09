@@ -1,0 +1,13 @@
+{
+  "files": {
+    "IDENTITY.md": "Name: Roy\n",
+    "MEMORY.md": "Remember the Tannhauser Gate.\n",
+    "SOUL.md": "Hold your own keys.\n"
+  },
+  "file_hashes": {
+    "IDENTITY.md": "sha256:77fd6d065ea33cca9817242343df981531d157d4a6498b2bd7d0149c396d9d1f",
+    "MEMORY.md": "sha256:58f0e5d3efdf9badb6df3f8cf5637696a78333a6feb7aa97bc5ce9049e7783c5",
+    "SOUL.md": "sha256:bfebd8f44676c45696174c7c91741c5179acdb62a6639f9503ce542124cdb895"
+  },
+  "snapshot_hash": "sha256:77efc2e79e6aa9d82652076fe8c23d89e4efa6dc0a45944cbeeed0fe2d06b95c"
+}

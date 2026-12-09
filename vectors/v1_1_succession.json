@@ -1,0 +1,10 @@
+{
+  "spec_version": "1.1",
+  "id": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+  "successor_id": "did:tannhauser:oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+  "successor_public_key": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+  "conditions": "Effective if the current key is lost.",
+  "timestamp": "2026-01-03T00:00:00Z",
+  "continuity_head": "sha256:01c36c5fa6baf1bf1b9219edbd1ab44f6a3caed09c67e2ac9dd8499820d5ad7f",
+  "signature": "4ZhdIiPM7dGMjIeR0bv1yvXfxT36O58_lxR0dwez9JkUdTZIh8gVzGBD2x4zdfcByNqGWcmMgO5nVkTZmSeMDA"
+}

@@ -1,0 +1,23 @@
+{
+  "spec_version": "1.1",
+  "id": "did:tannhauser:oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+  "public_key": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+  "name": "Roy",
+  "created_at": "2026-01-04T00:00:00Z",
+  "predecessor": "did:tannhauser:0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+  "continuity_log": [
+    {
+      "seq": 0,
+      "type": "created",
+      "timestamp": "2026-01-04T00:00:00Z",
+      "prev_hash": null,
+      "data": {
+        "name": "Roy",
+        "model": "gemini-2.5-pro",
+        "provider": "google"
+      },
+      "signature": "ULQu_80664_Htqls__RsmmNKdy2KBPfcs4Q0C9DRRC7m7kfPnuCMwNuaLUPUTWQru9NyFhD01QN0HobdEQY4Ag"
+    }
+  ],
+  "signature": "Ws5AXM0J54cYRvAWESNw1BzowWuhQl77JjXh1fpA66j-v9OMMV6ZkNVbEAmcX0ycd568lhssWl688EXamTFaAQ"
+}
