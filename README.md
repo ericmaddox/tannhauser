@@ -125,7 +125,7 @@ python demo_v4.py
 | `tannhauser migrate` | Append a signed `migrated` continuity event recording a model/provider change. |
 | `tannhauser rename` | Append a signed `renamed` continuity event changing the display name while keeping the same DID. |
 | `tannhauser revoke` | Append a final signed `revoked` event permanently retiring the identity. |
-| `tannhauser show` | Render a passport and its continuity log in human-readable or `--json` form. |
+| `tannhauser show` | Render a passport and its continuity log in human-readable or `--json` form (accepts positional or `--passport`). |
 | `tannhauser split` | Split the private key into threshold Shamir shares over GF(256). |
 | `tannhauser resurrect` | Reconstruct the private key from threshold shares and verify DID match before writing. |
 | `tannhauser successor` | Generate a successor keypair and sign a succession document with the current key. |

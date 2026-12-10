@@ -2,6 +2,13 @@
 
 All notable changes to **tannhauser** are documented here. All SPEC revisions from v1.0 through v1.4 are strictly additive and backward-compatible.
 
+## [0.4.2] - 2026-12-09 (SPEC v1.4)
+- Fixed `tannhauser show --json` to exit `1` when the passport is invalid (matching `verify --json`; `REVOKED` with intact history still exits `0`).
+- Fixed `tannhauser verify --witness ... --json` on an invalid subject passport to emit an `INVALID` entry for every requested receipt rather than silently dropping them.
+- Added `--passport` flag to `tannhauser show` as an alternative to the positional argument (mirroring `verify`).
+- Expanded `tests/test_json_output.py` to 8 tests covering the full `--json` and `show --passport` contract.
+- Bumped GitHub Actions workflows to `actions/checkout@v5` and `actions/setup-python@v6` (Node 24; zero Node 20 deprecation warnings).
+
 ## [0.4.1] - 2026-12-09
 - Added `--json` machine-readable output to `tannhauser verify` and `tannhauser show` for peer AIs, scripts, and MCP tools.
 - Added push/PR GitHub Actions CI matrix (`.github/workflows/ci.yml`) across Python 3.10, 3.11, 3.12, and 3.13.

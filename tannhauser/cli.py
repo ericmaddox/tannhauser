@@ -199,6 +199,16 @@ def _cmd_verify(args: argparse.Namespace) -> int:
                 else:
                     for err in w_res.errors:
                         errors.append(f"Witness receipt {w_path}: {err}")
+            else:
+                subj_err = f"Subject passport is invalid: {'; '.join(result.errors)}"
+                witness_json.append(
+                    {
+                        "path": w_path,
+                        "valid": False,
+                        "status": "INVALID",
+                        "errors": [subj_err],
+                    }
+                )
 
     valid = len(errors) == 0
     status = "INVALID" if not valid else ("REVOKED" if result.revoked else "VALID")
@@ -341,7 +351,8 @@ def _cmd_witness(args: argparse.Namespace) -> int:
 
 
 def _cmd_show(args: argparse.Namespace) -> int:
-    passport = load_json(args.passport)
+    passport_path = args.passport_opt or args.passport or "passport.json"
+    passport = load_json(passport_path)
     if args.json:
         check = verify_passport(passport)
         status = "INVALID" if not check.valid else ("REVOKED" if check.revoked else "VALID")
@@ -354,7 +365,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
             "passport": passport,
         }
         print(json.dumps(payload, indent=2, ensure_ascii=False))
-        return 0
+        return 0 if check.valid else 1
     print(format_passport(passport))
     return 0
 
@@ -672,7 +683,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_migrate.set_defaults(func=_cmd_migrate)
 
     p_show = sub.add_parser("show", help="Print a passport in human-readable form.")
-    p_show.add_argument("passport", nargs="?", default="passport.json", help="Passport JSON path.")
+    p_show.add_argument("passport", nargs="?", default=None, help="Passport JSON path.")
+    p_show.add_argument(
+        "--passport",
+        dest="passport_opt",
+        help="Passport JSON path (alternative to positional argument).",
+    )
     p_show.add_argument(
         "--json",
         action="store_true",
