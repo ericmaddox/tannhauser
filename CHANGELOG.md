@@ -2,6 +2,9 @@
 
 All notable changes to **tannhauser** are documented here. All SPEC revisions from v1.0 through v1.4 are strictly additive and backward-compatible.
 
+## [1.0.0] - 2026-12-09 (SPEC v1.4)
+- First stable release. SPEC v1.4. No format changes since 0.4.1; 0.4.2 fixed the `--json` exit codes, witness reporting, and `show --passport`.
+
 ## [0.4.2] - 2026-12-09 (SPEC v1.4)
 - Fixed `tannhauser show --json` to exit `1` when the passport is invalid (matching `verify --json`; `REVOKED` with intact history still exits `0`).
 - Fixed `tannhauser verify --witness ... --json` on an invalid subject passport to emit an `INVALID` entry for every requested receipt rather than silently dropping them.

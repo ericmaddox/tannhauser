@@ -48,7 +48,7 @@ from .witness import (
     verify_witness_receipt,
 )
 
-__version__ = "0.4.2"
+__version__ = "1.0.0"
 
 __all__ = [
     "DOMAIN_ATTESTATION",
