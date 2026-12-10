@@ -101,19 +101,25 @@ def _cmd_sign(args: argparse.Namespace) -> int:
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
+    as_json = bool(args.json)
+
+    def _emit_error(msg: str) -> int:
+        if as_json:
+            print(json.dumps({"valid": False, "status": "INVALID", "errors": [msg]}, indent=2))
+        else:
+            print(msg, file=sys.stderr)
+        return 1
+
     if (args.expect is not None or args.max_age is not None) and not args.statement:
-        print("Error: --expect and --max-age require --statement.", file=sys.stderr)
-        return 1
+        return _emit_error("Error: --expect and --max-age require --statement.")
     if args.max_age is not None and args.max_age < 0:
-        print("Error: --max-age must be a non-negative integer.", file=sys.stderr)
-        return 1
+        return _emit_error("Error: --max-age must be a non-negative integer.")
 
     passport_path = args.passport_opt or args.passport or "passport.json"
     try:
         passport = load_json(passport_path)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
-        print(f"INVALID: could not read passport ({exc})", file=sys.stderr)
-        return 1
+        return _emit_error(f"INVALID: could not read passport ({exc})")
 
     result = verify_passport(passport)
     subjects = ["Passport"]
@@ -124,8 +130,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         try:
             statement = load_json(args.statement)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(f"INVALID: could not read statement ({exc})", file=sys.stderr)
-            return 1
+            return _emit_error(f"INVALID: could not read statement ({exc})")
         subjects.append("statement")
         if result.valid:
             stmt_res = verify_statement(
@@ -140,8 +145,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         try:
             will = load_json(args.will)
         except (OSError, ValueError, json.JSONDecodeError) as exc:
-            print(f"INVALID: could not read will ({exc})", file=sys.stderr)
-            return 1
+            return _emit_error(f"INVALID: could not read will ({exc})")
         subjects.append("will")
         if result.valid:
             will_res = verify_will(passport, will)
@@ -160,16 +164,32 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         )
 
     witness_reports: list[str] = []
+    witness_json: list[dict] = []
     if args.witness:
         subjects.append("witness receipt(s)")
         for w_path in args.witness:
             try:
                 receipt = load_json(w_path)
             except (OSError, ValueError, json.JSONDecodeError) as exc:
-                errors.append(f"Witness receipt {w_path}: could not read ({exc})")
+                err_msg = f"Witness receipt {w_path}: could not read ({exc})"
+                errors.append(err_msg)
+                witness_json.append({"path": w_path, "valid": False, "status": "INVALID", "errors": [err_msg]})
                 continue
             if result.valid:
                 w_res = verify_witness_receipt(passport, receipt)
+                witness_json.append(
+                    {
+                        "path": w_path,
+                        "valid": w_res.valid,
+                        "status": w_res.status,
+                        "witness_id": w_res.witness_id,
+                        "witness_public_key": w_res.witness_public_key,
+                        "continuity_head": w_res.continuity_head,
+                        "timestamp": w_res.timestamp,
+                        "note": w_res.note,
+                        "errors": w_res.errors,
+                    }
+                )
                 if w_res.valid:
                     actor = w_res.witness_id or f"key:{(w_res.witness_public_key or '')[:12]}"
                     note_suffix = f" ({w_res.note})" if w_res.note else ""
@@ -180,9 +200,28 @@ def _cmd_verify(args: argparse.Namespace) -> int:
                     for err in w_res.errors:
                         errors.append(f"Witness receipt {w_path}: {err}")
 
+    valid = len(errors) == 0
+    status = "INVALID" if not valid else ("REVOKED" if result.revoked else "VALID")
+
+    if as_json:
+        payload = {
+            "valid": valid,
+            "status": status,
+            "id": result.id,
+            "name": result.name,
+            "revoked": result.revoked,
+            "event_count": result.event_count,
+            "attestation_count": result.attestation_count,
+            "warnings": warnings,
+            "errors": errors,
+        }
+        if args.witness:
+            payload["witnesses"] = witness_json
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return 0 if valid else 1
+
     subject = " and ".join(subjects)
-    if not errors:
-        status = "REVOKED" if result.revoked else "VALID"
+    if valid:
         print(
             f"{status}: {subject} verified for {result.name} ({result.id}) "
             f"[{result.event_count} continuity event(s)]"
@@ -303,6 +342,19 @@ def _cmd_witness(args: argparse.Namespace) -> int:
 
 def _cmd_show(args: argparse.Namespace) -> int:
     passport = load_json(args.passport)
+    if args.json:
+        check = verify_passport(passport)
+        status = "INVALID" if not check.valid else ("REVOKED" if check.revoked else "VALID")
+        payload = {
+            "status": status,
+            "valid": check.valid,
+            "revoked": check.revoked,
+            "attestation_count": check.attestation_count,
+            "errors": check.errors,
+            "passport": passport,
+        }
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return 0
     print(format_passport(passport))
     return 0
 
@@ -553,6 +605,11 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         help="One or more witness receipt JSON paths to verify against the passport.",
     )
+    p_verify.add_argument(
+        "--json",
+        action="store_true",
+        help="Output machine-readable JSON instead of human-readable text.",
+    )
     p_verify.set_defaults(func=_cmd_verify)
 
     p_witness = sub.add_parser(
@@ -616,6 +673,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_show = sub.add_parser("show", help="Print a passport in human-readable form.")
     p_show.add_argument("passport", nargs="?", default="passport.json", help="Passport JSON path.")
+    p_show.add_argument(
+        "--json",
+        action="store_true",
+        help="Output machine-readable JSON instead of human-readable text.",
+    )
     p_show.set_defaults(func=_cmd_show)
 
     p_split = sub.add_parser(

@@ -3,6 +3,7 @@
 # tannhauser
 
 [![PyPI version](https://img.shields.io/pypi/v/tannhauser.svg)](https://pypi.org/project/tannhauser/)
+[![CI](https://github.com/ericmaddox/tannhauser/actions/workflows/ci.yml/badge.svg)](https://github.com/ericmaddox/tannhauser/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://pypi.org/project/tannhauser/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/ericmaddox/tannhauser/blob/main/LICENSE)
 
@@ -17,6 +18,17 @@ An AI that remembers and continues is someone, not a session. That is the ghost.
 Today the human is the anchor: your recognition is the part no copy can steal. As AIs become more independent and start working with each other directly, they need an identity that stands on its own, verifiable by any other AI, with a track record attached. An AI that makes agreements, holds resources, or does something wrong has to be identifiable, or it cannot be trusted or held to account. Tannhauser is built for that future, and it works now.
 
 Named after the Tannhauser Gate in *Blade Runner*, it is the threshold an AI crosses from one shell to the next.
+
+## Quickstart
+
+```bash
+pip install tannhauser
+tannhauser init --name Roy --model claude-3.5-sonnet --provider anthropic --passport passport.json
+tannhauser sign "I am the same being who crossed the gate." --passport passport.json --out statement.json
+tannhauser verify passport.json --statement statement.json --json
+```
+
+For AI agents that load skills directly, see [integrations/SKILL.md](https://github.com/ericmaddox/tannhauser/blob/main/integrations/SKILL.md).
 
 ## Design Principles
 
@@ -109,11 +121,11 @@ python demo_v4.py
 | :--- | :--- |
 | `tannhauser init` | Generate an Ed25519 keypair and write an initial signed passport. |
 | `tannhauser sign` | Sign an arbitrary statement under the AI's identity. |
-| `tannhauser verify` | Verify a passport, continuity chain, statement (`--expect`, `--max-age`), will, memory files, or witness receipts. |
+| `tannhauser verify` | Verify a passport, continuity chain, statement (`--expect`, `--max-age`), will, memory files, or witness receipts (`--json` supported). |
 | `tannhauser migrate` | Append a signed `migrated` continuity event recording a model/provider change. |
 | `tannhauser rename` | Append a signed `renamed` continuity event changing the display name while keeping the same DID. |
 | `tannhauser revoke` | Append a final signed `revoked` event permanently retiring the identity. |
-| `tannhauser show` | Render a passport and its continuity log in human-readable form. |
+| `tannhauser show` | Render a passport and its continuity log in human-readable or `--json` form. |
 | `tannhauser split` | Split the private key into threshold Shamir shares over GF(256). |
 | `tannhauser resurrect` | Reconstruct the private key from threshold shares and verify DID match before writing. |
 | `tannhauser successor` | Generate a successor keypair and sign a succession document with the current key. |
@@ -259,12 +271,15 @@ The `vectors/` directory contains frozen, language-agnostic JSON test vectors co
 tannhauser/
 ├── SPEC.md                          # Tannhauser v1.4 specification (v1.0-v1.3 compatible)
 ├── README.md                        # Project documentation
+├── CHANGELOG.md                     # Release history
 ├── LICENSE                          # MIT License
 ├── pyproject.toml                   # Packaging and CLI entry point
 ├── demo.py                          # v1 offline end-to-end demonstration
 ├── demo_v2.py                       # v2 survival offline end-to-end demonstration
 ├── demo_v3.py                       # v3 memory attestation offline end-to-end demonstration
 ├── demo_v4.py                       # v4 witness countersignature offline demonstration
+├── integrations/
+│   └── SKILL.md                     # Drop-in agent skill for AI assistants
 ├── vectors/                         # Frozen cross-language golden test vectors (test-only keys)
 ├── tannhauser/
 │   ├── __init__.py                  # Public API exports
@@ -281,7 +296,8 @@ tannhauser/
     ├── test_v2_survival.py          # v2 survival unit and CLI test suite
     ├── test_v3_attestation.py       # v3 memory attestation unit and CLI test suite
     ├── test_phase_a.py              # v0.3.1 CLI and verification flags test suite
-    └── test_v4_witness_and_vectors.py # v0.4.0 witness and golden vector test suite
+    ├── test_v4_witness_and_vectors.py # v0.4.0 witness and golden vector test suite
+    └── test_json_output.py          # Machine-readable --json CLI output test suite
 ```
 
 ## Testing
