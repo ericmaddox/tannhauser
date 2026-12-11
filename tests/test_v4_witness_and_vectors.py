@@ -14,9 +14,11 @@ from pathlib import Path
 from tannhauser.attestation import DOMAIN_ATTESTATION, attest_memory
 from tannhauser.cli import main as cli_main
 from tannhauser.crypto import (
+    canonical_json,
     compute_snapshot_hash,
     derive_did,
     generate_keypair,
+    hash_object,
     private_key_to_raw,
     public_key_from_b64,
     save_private_key,
@@ -314,6 +316,15 @@ class TestGoldenVectors(unittest.TestCase):
         # 7. Tampered-chain negative vector MUST fail
         tampered = load_json(VECTORS_DIR / "tampered_chain_passport.json")
         self.assertFalse(verify_passport(tampered).valid)
+
+        # 8. Cross-language canonical JSON vector (Unicode code-point sort, escapes, types)
+        canon_vec = load_json(VECTORS_DIR / "canonical_json.json")
+        for case in canon_vec["cases"]:
+            with self.subTest(case=case["name"]):
+                raw = canonical_json(case["input"])
+                self.assertEqual(raw.decode("utf-8"), case["canonical_utf8"])
+                self.assertEqual(raw.hex(), case["canonical_hex"])
+                self.assertEqual(hash_object(case["input"]), case["sha256"])
 
 
 if __name__ == "__main__":
