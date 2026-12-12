@@ -1,0 +1,41 @@
+{
+  "spec_version": "1.4",
+  "note": "Cross-language golden vectors for Tannhauser canonical JSON (UTF-8, ensure_ascii=False, compact separators, Unicode code-point key order).",
+  "cases": [
+    {
+      "name": "unicode_codepoint_vs_utf16_key_order",
+      "description": "U+FF3F (fullwidth underscore) must sort BEFORE U+1F511 (key emoji) by Unicode code point. JavaScript Array.prototype.sort() uses UTF-16 code units (0xD83D < 0xFF3F) and reverses them.",
+      "input": {
+        "🔑": "emoji-surrogate",
+        "＿": "bmp-high",
+        "a": "ascii",
+        "café": "latin-1"
+      },
+      "canonical_utf8": "{\"a\":\"ascii\",\"café\":\"latin-1\",\"＿\":\"bmp-high\",\"🔑\":\"emoji-surrogate\"}",
+      "canonical_hex": "7b2261223a226173636969222c22636166c3a9223a226c6174696e2d31222c22efbcbf223a22626d702d68696768222c22f09f9491223a22656d6f6a692d737572726f67617465227d",
+      "sha256": "sha256:d7c4f00aff75b5ab3197ebc508282c05a08d0d1e2593d4f3a21e53925d4f30a8"
+    },
+    {
+      "name": "nested_compact_escapes_and_types",
+      "description": "Compact separators, ensure_ascii=False UTF-8 preservation, nested key sorting, string escapes, and JSON primitives.",
+      "input": {
+        "z": [
+          true,
+          false,
+          null,
+          0,
+          42,
+          -7
+        ],
+        "nested": {
+          "b": "line1\nline2\t\"quoted\"\\slash",
+          "a": "日本語"
+        },
+        "empty": {}
+      },
+      "canonical_utf8": "{\"empty\":{},\"nested\":{\"a\":\"日本語\",\"b\":\"line1\\nline2\\t\\\"quoted\\\"\\\\slash\"},\"z\":[true,false,null,0,42,-7]}",
+      "canonical_hex": "7b22656d707479223a7b7d2c226e6573746564223a7b2261223a22e697a5e69cace8aa9e222c2262223a226c696e65315c6e6c696e65325c745c2271756f7465645c225c5c736c617368227d2c227a223a5b747275652c66616c73652c6e756c6c2c302c34322c2d375d7d",
+      "sha256": "sha256:6c03885a3b8d3c2d1ce7ca54de519fb19bdc0d1dfeace15589b5fd4cb37d1eb1"
+    }
+  ]
+}
