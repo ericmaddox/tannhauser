@@ -265,6 +265,44 @@ The `vectors/` directory contains frozen, language-agnostic JSON test vectors co
 - **What attestation does not protect against:** A copied memory snapshot plus a copied key still passes verification, and attestation proves the holder has the same snapshot that was attested, not that the memory is true. The AI chooses which files to attest, so anything left out of the snapshot is not covered. A wholesale memory overwrite followed by a fresh re-attestation from scratch produces a new chain with no history; verification surfaces that as a chain with no prior history rather than passing silently.
 - **What witness receipts do not protect against:** A witness receipt proves the witness observed that continuity head at that time. It does not prove the witness checked anything carefully, and a witness key can itself be copied. A fork can accumulate its own receipts going forward; what it cannot do is retroactively obtain the original's receipt history. Verification surfaces historical versus current head rather than hiding it. Witness receipts make a fork detectable by history, not impossible.
 
+## Roadmap: post-quantum migration
+
+Tannhauser 1.x signs with Ed25519. That is not quantum-resistant: a
+cryptographically relevant quantum computer running Shor's algorithm could
+derive a private key from a public key and forge signatures. No such machine
+exists today, but the migration path is designed in advance rather than
+improvised later.
+
+What is already quantum-safe:
+
+- The SHA-256 continuity chain and memory-attestation snapshots. Grover's
+  algorithm only halves hash security, leaving roughly 128-bit effective
+  strength.
+- Shamir key splitting, which is information-theoretic and depends on no
+  hardness assumption.
+- Encrypted export (AES-256-GCM), which retains roughly 128-bit effective
+  security.
+
+The planned migration, once post-quantum implementations mature and before a
+cryptographically relevant quantum computer exists:
+
+1. A spec 2.0 that signs with ML-DSA-65 (FIPS 204, NIST security
+   category 3) under new domain-separation strings, so 1.x and 2.0
+   signatures can never be confused.
+2. DIDs become a hash of the public key instead of the key itself, at a
+   strength matching the parameter set. ML-DSA-65 public keys are 1,952
+   bytes against Ed25519's 32; hashing keeps the identifier short, and
+   the passport already carries the full key for verification.
+3. Existing identities cross over by succession: while Ed25519 is still
+   trusted, a 1.x passport signs a succession to its 2.0 successor. Witness
+   receipts and the hash-chained log timestamp the pre-migration history, so
+   it cannot be rewritten after the fact.
+
+The cost is size. Signatures grow from 64 to 3,309 bytes, and a passport
+from a few kilobytes to roughly 17-28 KB depending on how many continuity
+events it carries. No date is promised; the trigger is implementation
+maturity and the state of quantum hardware, not a calendar.
+
 ## Project Layout
 
 ```text
